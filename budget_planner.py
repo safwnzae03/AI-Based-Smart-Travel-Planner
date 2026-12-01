@@ -114,6 +114,9 @@ def get_fuel_price(fuel_type="petrol"):
     # Finally read the JSON
     data = response.json()
 
+    if not isinstance(data, dict):
+        return None
+
     price_data = data.get("price")
 
     if not isinstance(price_data, dict):
