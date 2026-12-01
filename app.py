@@ -1077,44 +1077,47 @@ if st.button(
         st.write(
             f"**{category}: ₹{amount:,.0f}**"
         )
-    if budget_plan["fuel_info"] is not None:
-
-       st.subheader("⛽ Fuel Cost Calculation")
-
     fuel_info = budget_plan["fuel_info"]
 
-    st.metric(
-        "Current Fuel Price",
-        f"₹{fuel_info['price']:.2f}/litre"
-    )
+    if fuel_info is not None:
 
-    st.write(
-        f"Fuel Type: {budget_plan['fuel_type'].title()}"
-    )
+        st.subheader("⛽ Fuel Cost Calculation")
 
-    st.write(
-        f"Fuel Price City: {fuel_info['city']}"
-    )
+        st.metric(
+            "Current Fuel Price",
+            f"₹{fuel_info['price']:.2f}/litre"
+        )
 
-    st.write(
-        f"Vehicle Mileage: "
-        f"{budget_plan['vehicle_mileage']} km/litre"
-    )
+        st.write(
+            f"Fuel Type: {budget_plan['fuel_type'].title()}"
+        )
 
-    st.write(
-        f"Total Fuel Required: "
-        f"{budget_plan['fuel_required']} litres"
-    )
+        st.write(
+            f"Fuel Price City: {fuel_info['city']}"
+        )
 
-    st.metric(
-        "Estimated Fuel Expense",
-        f"₹{budget_plan['fuel_cost']:,.0f}"
-    )
+        st.write(
+            f"Vehicle Mileage: "
+            f"{budget_plan['vehicle_mileage']} km/litre"
+        )
 
-    st.caption(
-        f"Fuel price last fetched: "
-        f"{fuel_info['updated_at'] or 'Date unavailable'}"
-    )
+        st.write(
+            f"Total Fuel Required: "
+            f"{budget_plan['fuel_required']} litres"
+        )
+
+        st.metric(
+            "Estimated Fuel Expense",
+            f"₹{budget_plan['fuel_cost']:,.0f}"
+        )
+
+        st.caption(
+            f"Fuel price last fetched: "
+            f"{fuel_info['updated_at'] or 'Date unavailable'}"
+        )
+
+    else:
+        st.info("Fuel price data is unavailable, so no fuel breakdown can be displayed.")
 
     # ----------------------------------
     # BUDGET COMPARISON
