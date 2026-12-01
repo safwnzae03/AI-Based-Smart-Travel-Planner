@@ -1,14 +1,57 @@
-
+import tempfile
 import streamlit as st
 import requests
 import folium
+import pandas as pd
 
-from streamlit_folium import st_folium
+from pathlib import Path
 
 from itinerary import generate_itinerary
 from budget_planner import estimate_trip_budget
 from places_finder import find_tourist_places, find_destination
 from recommender import recommend_dynamic_places
+from safety_assistance import find_nearby_hospitals
+
+
+# ----------------------------------
+# KARNATAKA LOCATION VALIDATION
+# ----------------------------------
+
+KARNATAKA_BOUNDS = {
+    "min_lat": 11.5,
+    "max_lat": 18.5,
+    "min_lon": 74.0,
+    "max_lon": 78.6
+}
+
+
+def is_karnataka_location(location):
+
+    if not location or not location.strip():
+        return False
+
+    try:
+        result = find_destination(location.strip())
+
+        if not result:
+            return False
+
+        lat = float(result["lat"])
+        lon = float(result["lon"])
+
+        return (
+            KARNATAKA_BOUNDS["min_lat"] <= lat <= KARNATAKA_BOUNDS["max_lat"]
+            and
+            KARNATAKA_BOUNDS["min_lon"] <= lon <= KARNATAKA_BOUNDS["max_lon"]
+        )
+
+    except (ValueError, TypeError, KeyError):
+        return False
+
+
+# ----------------------------------
+# ROAD ROUTE FUNCTION
+# ----------------------------------
 
 def get_road_route(map_places):
 
@@ -16,8 +59,14 @@ def get_road_route(map_places):
 
     for _, place in map_places.iterrows():
 
-        lat = float(place["lat"])
-        lon = float(place["lon"])
+        try:
+            lat = float(place["lat"])
+            lon = float(place["lon"])
+        except (ValueError, TypeError):
+            continue
+
+        if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+            continue
 
         coordinates.append(f"{lon},{lat}")
 
@@ -36,6 +85,7 @@ def get_road_route(map_places):
     }
 
     try:
+
         response = requests.get(
             route_url,
             params=params,
@@ -51,29 +101,212 @@ def get_road_route(map_places):
 
         route = data["routes"][0]
 
-        # GeoJSON coordinates are [longitude, latitude].
         route_coordinates = [
             [lat, lon]
             for lon, lat in route["geometry"]["coordinates"]
         ]
 
         return {
-    "coordinates": route_coordinates,
-    "distance_km": route["distance"] / 1000,
-    "duration_minutes": route["duration"] / 60,
-    "legs": [
-        {
-            "distance_km": leg["distance"] / 1000,
-            "duration_minutes": leg["duration"] / 60
+            "coordinates": route_coordinates,
+            "distance_km": route["distance"] / 1000,
+            "duration_minutes": route["duration"] / 60,
+            "legs": [
+                {
+                    "distance_km": leg["distance"] / 1000,
+                    "duration_minutes": leg["duration"] / 60
+                }
+                for leg in route.get("legs", [])
+            ]
         }
-        for leg in route.get("legs", [])
-    ]
-}
 
-    except (requests.RequestException, KeyError, IndexError, TypeError):
+    except (
+        requests.RequestException,
+        KeyError,
+        IndexError,
+        TypeError
+    ):
         return None
 
 
+# ----------------------------------
+# COMPLETE ITINERARY DISTANCE
+# ----------------------------------
+
+def get_complete_itinerary_distance(
+    starting_point,
+    recommendations,
+    itinerary
+):
+
+    start_location = find_destination(starting_point)
+
+    if not start_location:
+        return None
+
+    coordinates = [
+        (
+            float(start_location["lat"]),
+            float(start_location["lon"])
+        )
+    ]
+
+    # Match itinerary attractions with recommendation coordinates.
+    for day_plan in itinerary:
+
+        for activity in day_plan.get("activities", []):
+
+            place_name = str(activity.get("place", "")).strip()
+
+            if not place_name:
+                continue
+
+            matching_places = recommendations[
+                recommendations["name"].astype(str).str.strip().str.lower()
+                == place_name.lower()
+            ]
+
+            if matching_places.empty:
+                continue
+
+            place = matching_places.iloc[0]
+
+            try:
+                lat = float(place["lat"])
+                lon = float(place["lon"])
+            except (ValueError, TypeError):
+                continue
+
+            if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+                continue
+
+            coordinates.append((lat, lon))
+
+    # Need at least a starting point and one attraction.
+    if len(coordinates) < 2:
+        return None
+
+    # Remove consecutive duplicate coordinates.
+    unique_coordinates = []
+
+    for coordinate in coordinates:
+        if not unique_coordinates or coordinate != unique_coordinates[-1]:
+            unique_coordinates.append(coordinate)
+
+    if len(unique_coordinates) < 2:
+        return None
+
+    route_coordinates = ";".join(
+        f"{lon},{lat}"
+        for lat, lon in unique_coordinates
+    )
+
+    route_url = (
+        "https://router.project-osrm.org/route/v1/driving/"
+        + route_coordinates
+    )
+
+    try:
+
+        response = requests.get(
+            route_url,
+            params={
+                "overview": "false",
+                "steps": "false"
+            },
+            timeout=30
+        )
+
+        response.raise_for_status()
+
+        data = response.json()
+
+        if data.get("code") != "Ok" or not data.get("routes"):
+            return None
+
+        return data["routes"][0]["distance"] / 1000
+
+    except (
+        requests.RequestException,
+        KeyError,
+        IndexError,
+        TypeError
+    ):
+        return None
+
+
+# ----------------------------------
+# PLACE IMAGE FUNCTION
+# ----------------------------------
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def get_place_image(place_name, destination):
+
+    url = "https://commons.wikimedia.org/w/api.php"
+
+    params = {
+        "action": "query",
+        "format": "json",
+        "generator": "search",
+        "gsrnamespace": 6,
+        "gsrlimit": 5,
+        "gsrsearch": f"{place_name} {destination}",
+        "prop": "imageinfo",
+        "iiprop": "url|extmetadata",
+        "iiurlwidth": 800
+    }
+
+    headers = {
+        "User-Agent": "SmartTravelPlanner/1.0 (student project)"
+    }
+
+    try:
+
+        response = requests.get(
+            url,
+            params=params,
+            headers=headers,
+            timeout=15
+        )
+
+        response.raise_for_status()
+
+        pages = response.json().get(
+            "query", {}
+        ).get("pages", {})
+
+        for page in pages.values():
+
+            image_info = page.get("imageinfo", [])
+
+            if not image_info:
+                continue
+
+            info = image_info[0]
+
+            image_url = (
+                info.get("thumburl")
+                or info.get("url")
+            )
+
+            if not image_url:
+                continue
+
+            metadata = info.get("extmetadata", {})
+
+            license_name = metadata.get(
+                "LicenseShortName", {}
+            ).get("value", "See source page")
+
+            return {
+                "url": image_url,
+                "license": license_name,
+                "source": info.get("descriptionurl", "")
+            }
+
+    except requests.RequestException:
+        return None
+
+    return None
 # ----------------------------------
 # PAGE CONFIGURATION
 # ----------------------------------
@@ -178,7 +411,7 @@ with col1:
 
     destination = st.text_input(
         "Destination",
-        placeholder="Example: Goa"
+        placeholder="Example: "
     )
 
     budget = st.number_input(
@@ -227,6 +460,28 @@ with col2:
             "Flight"
         ]
     )
+    vehicle_mileage = None
+fuel_type = "petrol"
+fuel_city = "Bangalore"
+
+if transport_mode in ["Car", "Bike"]:
+
+    st.subheader("⛽ Vehicle Fuel Details")
+
+    vehicle_mileage = st.number_input(
+        "Vehicle Mileage (km/litre)",
+        min_value=1.0,
+        max_value=100.0,
+        value=20.0 if transport_mode == "Car" else 40.0,
+        step=1.0
+    )
+
+    fuel_type = st.selectbox(
+        "Fuel Type",
+        ["petrol", "diesel"]
+    )
+
+    fuel_city = "Bangalore"
 
 
 st.divider()
@@ -246,13 +501,10 @@ if st.button(
     # ----------------------------------
 
     if not starting_point.strip() or not destination.strip():
-
-        st.warning(
-            "Please enter your starting point and destination."
-        )
-
+        st.warning("Please enter both starting location and destination.")
         st.stop()
 
+      
     if starting_point.strip().lower() == destination.strip().lower():
 
         st.warning(
@@ -260,6 +512,34 @@ if st.button(
         )
 
         st.stop()
+    # ----------------------------------
+    # KARNATAKA LOCATION VALIDATION
+    # ----------------------------------
+
+    with st.spinner("Checking Karnataka locations..."):
+
+        start_valid = is_karnataka_location(starting_point)
+
+        destination_valid = is_karnataka_location(destination)
+
+    if not start_valid:
+
+        st.error(
+            "Starting location must be within Karnataka."
+        )
+
+        st.stop()
+
+    if not destination_valid:
+
+        st.error(
+            "Destination must be within Karnataka."
+        )
+
+        st.stop()
+    if not destination_valid:
+        st.error("Destination must be within Karnataka.")
+        st.stop()            
 
 
     st.success("Travel details collected successfully!")
@@ -438,13 +718,17 @@ if st.button(
                 "Road route unavailable. Please check your internet connection."
             )
 
-        # Display interactive map
-        st_folium(
-            tourist_map,
-            width=None,
-            height=550,
-            returned_objects=[]
-        )
+        
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            suffix=".html",
+            delete=False,
+            encoding="utf-8"
+        ) as map_file:
+            map_file.write(tourist_map.get_root().render())
+            map_path = map_file.name
+
+        st.iframe(Path(map_path), height=550)
 
     else:
         st.warning(
@@ -463,7 +747,8 @@ if st.button(
 
         itinerary = generate_itinerary(
             recommendations,
-            days
+            days,
+            route_distance_lookup
         )
 
         for day_plan in itinerary:
@@ -587,6 +872,38 @@ if st.button(
         st.error("Unable to generate the itinerary.")
         st.caption(str(error))
         st.stop()
+        # ----------------------------------
+    # COMPLETE DAY-WISE JOURNEY DISTANCE
+    # ----------------------------------
+
+    st.subheader("🛣️ Complete Journey Route Distance")
+
+    with st.spinner("Calculating complete journey distance..."):
+
+        total_route_km = get_complete_itinerary_distance(
+            starting_point,
+            recommendations,
+            itinerary
+        )
+
+    if total_route_km is not None:
+
+        st.metric(
+            "Starting Location → All Tourist Places",
+            f"{total_route_km:.1f} km"
+        )
+
+        st.caption(
+            "Estimated driving distance from your starting location "
+            "through all attractions in day-wise itinerary order. "
+            "Return journey is not included."
+        )
+
+    else:
+
+        st.warning(
+            "Unable to calculate the complete itinerary distance."
+        )
 
     # ----------------------------------
     # AUTOMATIC AI BUDGET PLANNER
@@ -627,6 +944,9 @@ if st.button(
                 st.stop()
 
             # Automatically estimate expenses
+            
+
+            # Automatically estimate expenses
             budget_plan = estimate_trip_budget(
                 total_budget=budget,
                 travellers=people,
@@ -639,8 +959,15 @@ if st.button(
                 destination_coords=(
                     end_location["lat"],
                     end_location["lon"]
+                ),
+                journey_distance_km=total_route_km,
+                vehicle_mileage=vehicle_mileage,
+                fuel_type=fuel_type,
+                start_city=fuel_city
                 )
-            )
+
+            journey_distance_km=total_route_km
+            
 
     except requests.exceptions.Timeout:
 
@@ -750,7 +1077,44 @@ if st.button(
         st.write(
             f"**{category}: ₹{amount:,.0f}**"
         )
+    if budget_plan["fuel_info"] is not None:
 
+       st.subheader("⛽ Fuel Cost Calculation")
+
+    fuel_info = budget_plan["fuel_info"]
+
+    st.metric(
+        "Current Fuel Price",
+        f"₹{fuel_info['price']:.2f}/litre"
+    )
+
+    st.write(
+        f"Fuel Type: {budget_plan['fuel_type'].title()}"
+    )
+
+    st.write(
+        f"Fuel Price City: {fuel_info['city']}"
+    )
+
+    st.write(
+        f"Vehicle Mileage: "
+        f"{budget_plan['vehicle_mileage']} km/litre"
+    )
+
+    st.write(
+        f"Total Fuel Required: "
+        f"{budget_plan['fuel_required']} litres"
+    )
+
+    st.metric(
+        "Estimated Fuel Expense",
+        f"₹{budget_plan['fuel_cost']:,.0f}"
+    )
+
+    st.caption(
+        f"Fuel price last fetched: "
+        f"{fuel_info['updated_at'] or 'Date unavailable'}"
+    )
 
     # ----------------------------------
     # BUDGET COMPARISON
@@ -821,3 +1185,149 @@ if st.button(
         "Actual bus, train, flight, hotel and sightseeing "
         "prices may vary."
     )
+# ----------------------------------
+# EMERGENCY SAFETY ASSISTANCE
+# ----------------------------------
+
+# ----------------------------------
+# EMERGENCY SAFETY ASSISTANCE
+# ----------------------------------
+
+st.divider()
+
+st.header("🚨 Emergency Safety Assistance")
+
+st.write(
+    "Find nearby hospitals using your device's current location."
+)
+
+# Request device location
+if st.button(
+    "🚨 SOS - Find Nearby Hospitals",
+    type="primary",
+    key="gps_emergency_sos"
+):
+
+    # Clear previous SOS coordinates
+    for key in ["sos_lat", "sos_lon"]:
+        if key in st.query_params:
+            del st.query_params[key]
+
+    st.session_state["sos_location_request"] = True
+    st.rerun()
+
+
+# Browser GPS request
+if st.session_state.get("sos_location_request", False):
+
+    st.info("Please allow your browser to access your location.")
+
+    st.html(
+        """
+        <p id="gps_status">Requesting device location...</p>
+
+        <script>
+        navigator.geolocation.getCurrentPosition(
+
+            function(position) {
+
+                const lat = position.coords.latitude;
+                const lon = position.coords.longitude;
+
+                const url = new URL(window.location.href);
+
+                url.searchParams.set("sos_lat", lat);
+                url.searchParams.set("sos_lon", lon);
+
+                window.location.assign(url.toString());
+            },
+
+            function(error) {
+
+                document.getElementById("gps_status").innerText =
+                    "Location error: " + error.message;
+            },
+
+            {
+                enableHighAccuracy: true,
+                timeout: 20000,
+                maximumAge: 0
+            }
+        );
+        </script>
+        """,
+        unsafe_allow_javascript=True
+    )
+
+
+# Read detected coordinates
+if "sos_lat" in st.query_params and "sos_lon" in st.query_params:
+
+    st.session_state["sos_location_request"] = False
+
+    lat = float(st.query_params["sos_lat"])
+    lon = float(st.query_params["sos_lon"])
+
+    st.success("Your current location was detected!")
+
+    st.write(f"Latitude: {lat}")
+    st.write(f"Longitude: {lon}")
+
+    # Find hospitals
+    with st.spinner("Searching for nearby hospitals..."):
+
+        hospitals = find_nearby_hospitals(lat, lon)
+
+    if hospitals.empty:
+
+        st.warning("No hospitals found nearby.")
+
+    else:
+
+        st.success(
+            f"Found {len(hospitals)} hospitals or clinics."
+        )
+
+        st.subheader("🏥 Nearby Hospitals")
+
+        # Display hospital locations on map
+        st.map(
+            hospitals,
+            latitude="Latitude",
+            longitude="Longitude",
+            zoom=12
+        )
+
+        # Display hospital details
+        for _, hospital in hospitals.iterrows():
+
+            st.subheader(
+                "🏥 " + str(hospital["Hospital / Clinic"])
+            )
+
+            st.write(
+                "Address: " + str(hospital["Address"])
+            )
+
+            st.write(
+                f"Distance: {hospital['Distance (km)']} km"
+            )
+
+            google_maps_url = (
+                "https://www.google.com/maps/dir/?api=1"
+                f"&destination={hospital['Latitude']},"
+                f"{hospital['Longitude']}"
+            )
+
+            st.markdown(
+                f"[Get Directions]({google_maps_url})"
+            )
+
+            st.divider()
+
+    if st.button(
+    "Clear Emergency Search",
+    key="clear_emergency_search"
+):
+        st.query_params.clear()
+        st.rerun()

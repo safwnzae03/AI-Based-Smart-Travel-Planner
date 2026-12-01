@@ -36,7 +36,6 @@ INTEREST_RULES = {
     },
 }
 
-# Exclude activity listings and misleading historical matches.
 ACTIVITY_TERMS = [
     "elephant bathing", "elephant bath",
     "walking tour", "guided tour", "boat ride",
@@ -58,7 +57,6 @@ VIEWPOINT_TERMS = [
     "sunset point", "photo point",
 ]
 
-# Museums with clear cultural, archaeological or heritage relevance.
 CULTURAL_MUSEUMS = [
     "archaeological museum",
     "archeological museum",
@@ -72,8 +70,10 @@ CULTURAL_MUSEUMS = [
 def normalize_text(value):
     if value is None:
         return ""
+
     text = str(value).lower()
     text = re.sub(r"[^a-z0-9\s]", " ", text)
+
     return re.sub(r"\s+", " ", text).strip()
 
 
@@ -82,10 +82,10 @@ def contains_term(text, term):
     term = normalize_text(term)
 
     return bool(
-        text and term and
-        re.search(
-            r"(?<![a-z0-9])" + re.escape(term) +
-            r"(?![a-z0-9])",
+        text and term
+        and re.search(
+            r"(?<![a-z0-9])" + re.escape(term)
+            + r"(?![a-z0-9])",
             text
         )
     )
@@ -110,9 +110,10 @@ def is_excluded(name, interest):
     return False
 
 
-def historical_score(name, category):
+def historical_score(name, category, description=""):
     name = normalize_text(name)
     category = normalize_text(category)
+    description = normalize_text(description)
 
     score = 0
     matched = []
@@ -121,11 +122,15 @@ def historical_score(name, category):
         if contains_term(name, keyword):
             score += weight * 2
             matched.append(keyword)
+
         elif contains_term(category, keyword):
             score += weight
             matched.append(keyword)
 
-    # A generic castle name alone is not enough evidence.
+        elif contains_term(description, keyword):
+            score += weight * 0.5
+            matched.append(keyword)
+
     if contains_term(name, "castle"):
         if not any(
             contains_term(category, term)
@@ -133,30 +138,38 @@ def historical_score(name, category):
         ):
             score -= 12
 
-    # Viewpoints are not equivalent to historical monuments.
     if any(contains_term(name, term) for term in VIEWPOINT_TERMS):
         score -= 18
 
-    # Give recognised cultural and archaeological museums a boost.
-    if any(contains_term(name, term) for term in CULTURAL_MUSEUMS):
+    if any(
+        contains_term(name, term)
+        for term in CULTURAL_MUSEUMS
+    ):
         score += 10
 
     return max(0, score), matched
 
 
-def general_score(name, category, interest):
+def general_score(name, category, description, interest):
     name = normalize_text(name)
     category = normalize_text(category)
+    description = normalize_text(description)
 
     score = 0
     matched = []
 
     for keyword, weight in INTEREST_RULES.get(interest, {}).items():
+
         if contains_term(name, keyword):
             score += weight * 2
             matched.append(keyword)
+
         elif contains_term(category, keyword):
-            score += weight
+            score += weight * 1.5
+            matched.append(keyword)
+
+        elif contains_term(description, keyword):
+            score += weight * 0.5
             matched.append(keyword)
 
     return score, matched
@@ -169,14 +182,18 @@ def are_duplicates(name1, name2):
     if first == second:
         return True
 
-    # Compare names after removing generic museum wording.
-    generic_words = {"the", "open", "air", "museum", "site"}
+    generic_words = {
+        "the", "open", "air", "museum", "site"
+    }
 
     first_core = " ".join(
-        word for word in first.split() if word not in generic_words
+        word for word in first.split()
+        if word not in generic_words
     )
+
     second_core = " ".join(
-        word for word in second.split() if word not in generic_words
+        word for word in second.split()
+        if word not in generic_words
     )
 
     if first_core and first_core == second_core:
@@ -184,7 +201,9 @@ def are_duplicates(name1, name2):
 
     return (
         bool(first_core and second_core)
-        and SequenceMatcher(None, first_core, second_core).ratio() >= 0.92
+        and SequenceMatcher(
+            None, first_core, second_core
+        ).ratio() >= 0.92
     )
 
 
@@ -198,7 +217,9 @@ def remove_duplicates(dataframe):
             continue
 
         if not any(
-            are_duplicates(name, existing.get("name", ""))
+            are_duplicates(
+                name, existing.get("name", "")
+            )
             for existing in kept
         ):
             kept.append(row)
@@ -230,8 +251,10 @@ def recommend_dynamic_places(
         if column not in dataframe.columns:
             dataframe[column] = None
 
-    dataframe["name"] = dataframe["name"].fillna("").astype(str)
-    dataframe["category"] = dataframe["category"].fillna("").astype(str)
+    for column in ["name", "category", "description"]:
+        dataframe[column] = (
+            dataframe[column].fillna("").astype(str)
+        )
 
     dataframe = dataframe[
         ~dataframe["name"].apply(
@@ -248,24 +271,31 @@ def recommend_dynamic_places(
     matched_interests = []
 
     for _, row in dataframe.iterrows():
+
         name = row["name"]
         category = row["category"]
+        description = row["description"]
 
         if interest == "Historical Places":
-            raw_score, matched = historical_score(name, category)
+            raw_score, matched = historical_score(
+                name, category, description
+            )
 
         elif interest == "Mixed":
+
             all_scores = []
             matched = []
 
             for selected_interest in INTEREST_RULES:
+
                 if selected_interest == "Historical Places":
                     current_score, current_matches = historical_score(
-                        name, category
+                        name, category, description
                     )
                 else:
                     current_score, current_matches = general_score(
-                        name, category, selected_interest
+                        name, category, description,
+                        selected_interest
                     )
 
                 all_scores.append(current_score)
@@ -275,12 +305,18 @@ def recommend_dynamic_places(
 
         else:
             raw_score, matched = general_score(
-                name, category, interest
+                name, category, description, interest
             )
 
-        percentage = min(100, round(raw_score / 35 * 100, 1))
+        # Convert relevance points into a percentage.
+        # This is a relevance score, not a probability.
+        percentage = min(
+            100,
+            round(raw_score / 30 * 100, 1)
+        )
 
         scores.append(percentage)
+
         matched_interests.append(
             ", ".join(sorted(set(matched)))
         )
@@ -292,7 +328,10 @@ def recommend_dynamic_places(
 
     return (
         dataframe
-        .sort_values("score", ascending=False)
+        .sort_values(
+            ["score", "name"],
+            ascending=[False, True]
+        )
         .head(limit)
         .reset_index(drop=True)
     )
