@@ -85,7 +85,7 @@ def get_road_distance(start_coords, destination_coords):
 # AUTOMATIC FUEL PRICE
 # --------------------------------
 @st.cache_data(ttl=3600)
-def get_fuel_price():
+def get_fuel_price(fuel_type="petrol"):
 
     url = "https://api.apimitra.in/fuel"
 
