@@ -114,12 +114,27 @@ def get_fuel_price():
     # Finally read the JSON
     data = response.json()
 
-    price_data = data["price"]
+    price_data = data.get("price")
+
+    if not isinstance(price_data, dict):
+        return None
+
+    selected_fuel = price_data.get(fuel_type)
+
+    if (
+        not isinstance(selected_fuel, dict)
+        or selected_fuel.get("price") is None
+    ):
+        return None
+
+    try:
+        price = float(selected_fuel["price"])
+    except (TypeError, ValueError):
+        return None
 
     return {
-        "city": price_data["location"],
-        "petrol": float(price_data["petrol"]["price"]),
-        "diesel": float(price_data["diesel"]["price"]),
+        "city": price_data.get("location") or "Unknown",
+        "price": price,
         "updated_at": data.get("fetched_at")
     }
 # --------------------------------
@@ -223,7 +238,12 @@ def estimate_trip_budget(
             )
 
         # Fetch automatic fuel price
-        fuel_info = get_fuel_price()
+        fuel_info = get_fuel_price(fuel_type)
+
+        if fuel_info is None:
+            raise ValueError(
+                "Fuel price data is unavailable. Please try again later."
+            )
 
         fuel_price = fuel_info["price"]
 
