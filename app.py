@@ -82,8 +82,8 @@ PACES = ["Relaxed", "Balanced", "Packed"]
 
 KARNATAKA_BOUNDS = {"min_lat": 11.5, "max_lat": 18.5, "min_lon": 74.0, "max_lon": 78.6}
 
-# Categorical colours for days (fixed order, dark-mode steps)
-DAY_COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"]
+# Categorical colours for days (fixed order, validated for colour-blind separation on white)
+DAY_COLORS = ["#0D9488", "#D97706", "#2563EB", "#DB2777", "#65A30D", "#7C3AED", "#0891B2", "#B91C1C"]
 
 FORM_DEFAULTS = {
     "f_start": "Bengaluru",
@@ -128,10 +128,16 @@ def restore_from_url():
 
     params = st.query_params
 
-    if st.session_state.trip is not None or "to" not in params or st.session_state.get("restored"):
+    # Only on the very first run of a browser session (a shared link or the
+    # GPS reload). Later runs must not resurrect an old plan from the URL -
+    # e.g. after a form error has cleared the current trip.
+    if st.session_state.get("restore_checked"):
         return
 
-    st.session_state.restored = True
+    st.session_state.restore_checked = True
+
+    if st.session_state.trip is not None or "to" not in params:
+        return
 
     try:
         st.session_state.f_start = params.get("from", FORM_DEFAULTS["f_start"])
@@ -397,12 +403,14 @@ def overall_mode(sources):
 
 
 # ----------------------------------
-# CHART HELPERS (Altair, dark theme)
+# CHART HELPERS (Altair, light editorial theme)
 # ----------------------------------
 
-TEXT = "#c9d1e0"
-MUTED = "#8b93a7"
-GRID = "rgba(255,255,255,0.08)"
+AXIS_TEXT = ui.MUTED
+GRID = ui.LINE
+
+# Display names for fatigue levels (the logic in insights.py is unchanged)
+PACE_LABEL = {"Easy": "Light", "Moderate": "Moderate", "Overpacked": "High"}
 
 
 def style_chart(chart, height=alt.Step(40)):
@@ -410,9 +418,10 @@ def style_chart(chart, height=alt.Step(40)):
     return (
         chart.properties(height=height, background="transparent")
         .configure_view(strokeWidth=0)
-        .configure_axis(labelColor=TEXT, titleColor=MUTED, gridColor=GRID, domainColor=GRID,
-                        tickColor=GRID, labelFontSize=12)
-        .configure_legend(labelColor=TEXT, titleColor=MUTED, orient="top")
+        .configure(font="Inter, system-ui, sans-serif")
+        .configure_axis(labelColor=AXIS_TEXT, titleColor=ui.FAINT, gridColor=GRID, domainColor=GRID,
+                        tickColor=GRID, labelFontSize=12, labelLimit=200, titleFontSize=11, titleFontWeight=500)
+        .configure_legend(labelColor=AXIS_TEXT, titleColor=ui.FAINT, orient="top", symbolType="circle")
     )
 
 
@@ -421,8 +430,8 @@ def fatigue_chart(fatigue):
         {
             "Day": f"Day {d['day']}",
             "Score": d["score"],
-            "Level": d["level"],
-            "Label": f"{d['score']} · {d['level']}",
+            "Pace": PACE_LABEL[d["level"]],
+            "Label": f"{d['score']}  {PACE_LABEL[d['level']]}",
             "Walk (km)": d["walk_km"],
             "Stops": d["stops"],
         }
@@ -430,30 +439,27 @@ def fatigue_chart(fatigue):
     ])
 
     color = alt.Color(
-        "Level:N",
-        scale=alt.Scale(
-            domain=["Easy", "Moderate", "Overpacked"],
-            range=[ui.STATUS_COLORS["good"], ui.STATUS_COLORS["warning"], ui.STATUS_COLORS["critical"]],
-        ),
+        "Pace:N",
+        scale=alt.Scale(domain=["Light", "Moderate", "High"], range=[ui.TEAL, ui.AMBER, ui.RED]),
         legend=alt.Legend(title=None),
     )
 
-    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=26).encode(
+    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=20).encode(
         y=alt.Y("Day:N", title=None, sort=None),
-        x=alt.X("Score:Q", scale=alt.Scale(domain=[0, 100]), title="Fatigue index (0-100)"),
+        x=alt.X("Score:Q", scale=alt.Scale(domain=[0, 100]), title="Fatigue index, 0-100"),
         color=color,
-        tooltip=["Day", "Score", "Level", "Walk (km)", "Stops"],
+        tooltip=["Day", "Score", "Pace", "Walk (km)", "Stops"],
     )
 
-    labels = bars.mark_text(align="left", dx=6, color=TEXT, fontWeight="bold").encode(
-        text="Label:N", color=alt.value(TEXT)
+    labels = bars.mark_text(align="left", dx=8, fontWeight=600, fontSize=12).encode(
+        text="Label:N", color=alt.value(ui.INK)
     )
 
     threshold = alt.Chart(pd.DataFrame({"x": [70]})).mark_rule(
-        strokeDash=[4, 4], color=ui.STATUS_COLORS["critical"]
+        strokeDash=[3, 4], color=ui.FAINT
     ).encode(x="x:Q")
 
-    return style_chart(bars + labels + threshold)
+    return style_chart(bars + labels + threshold, height=alt.Step(36))
 
 
 def expense_chart(details):
@@ -463,14 +469,16 @@ def expense_chart(details):
     )
     data["Label"] = data["Amount"].map(lambda v: f"₹{v:,.0f}")
 
-    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=22, color="#338ced").encode(
+    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=18, color=ui.TEAL).encode(
         y=alt.Y("Category:N", sort="-x", title=None),
-        x=alt.X("Amount:Q", title="₹"),
+        x=alt.X("Amount:Q", title="Rupees"),
         tooltip=["Category", alt.Tooltip("Amount:Q", format=",.0f")],
     )
-    labels = bars.mark_text(align="left", dx=6, color=TEXT).encode(text="Label:N")
+    labels = bars.mark_text(align="left", dx=6, fontSize=12).encode(
+        text="Label:N", color=alt.value(ui.INK)
+    )
 
-    return style_chart(bars + labels, height=alt.Step(34))
+    return style_chart(bars + labels, height=alt.Step(32))
 
 
 def mode_chart(rows, budget):
@@ -478,12 +486,12 @@ def mode_chart(rows, budget):
     data["Choice"] = data["selected"].map({True: "Your choice", False: "Alternative"})
     data["Label"] = data["total"].map(lambda v: f"₹{v:,.0f}")
 
-    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=22).encode(
+    bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=18).encode(
         y=alt.Y("mode:N", sort=alt.EncodingSortField(field="total", order="ascending"), title=None),
-        x=alt.X("total:Q", title="Total trip cost (₹)"),
+        x=alt.X("total:Q", title="Total trip cost, rupees"),
         color=alt.Color(
             "Choice:N",
-            scale=alt.Scale(domain=["Your choice", "Alternative"], range=["#338ced", "#4b5568"]),
+            scale=alt.Scale(domain=["Your choice", "Alternative"], range=[ui.TEAL, "#CBD5E1"]),
             legend=alt.Legend(title=None),
         ),
         tooltip=[
@@ -492,12 +500,14 @@ def mode_chart(rows, budget):
             alt.Tooltip("total:Q", title="Trip total ₹", format=",.0f"),
         ],
     )
-    labels = bars.mark_text(align="left", dx=6, color=TEXT).encode(text="Label:N", color=alt.value(TEXT))
+    labels = bars.mark_text(align="left", dx=6, fontSize=12).encode(
+        text="Label:N", color=alt.value(ui.INK)
+    )
     rule = alt.Chart(pd.DataFrame({"x": [budget]})).mark_rule(
-        strokeDash=[4, 4], color=ui.STATUS_COLORS["warning"]
+        strokeDash=[3, 4], color=ui.AMBER, strokeWidth=1.5
     ).encode(x="x:Q", tooltip=[alt.Tooltip("x:Q", title="Your budget ₹", format=",.0f")])
 
-    return style_chart(bars + labels + rule, height=alt.Step(34))
+    return style_chart(bars + labels + rule, height=alt.Step(32))
 
 
 # ----------------------------------
@@ -506,11 +516,12 @@ def mode_chart(rows, budget):
 
 def build_map(itinerary, hotels, restaurants, dest, use_live):
 
-    # OpenStreetMap tiles need no API key. A CSS filter turns them into a
-    # dark-mode map that matches the app theme.
+    # OpenStreetMap tiles need no API key; a light desaturation keeps the
+    # route colours readable on top of the base map.
     tourist_map = folium.Map(location=[dest["lat"], dest["lon"]], zoom_start=12, tiles="OpenStreetMap")
     tourist_map.get_root().header.add_child(folium.Element(
-        "<style>.leaflet-tile-pane{filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9);}</style>"
+        "<style>.leaflet-tile-pane{filter:saturate(.55) brightness(1.04);}"
+        ".leaflet-container{font-family:Inter,system-ui,sans-serif;}</style>"
     ))
 
     all_points = []
@@ -537,13 +548,13 @@ def build_map(itinerary, hotels, restaurants, dest, use_live):
                 ),
                 icon=folium.DivIcon(
                     html=(
-                        f'<div style="background:{color};color:#fff;width:28px;height:28px;'
+                        f'<div style="background:{color};color:#fff;width:26px;height:26px;'
                         f'border-radius:50%;display:flex;align-items:center;justify-content:center;'
-                        f'font-weight:800;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5);">'
-                        f'{number}</div>'
+                        f'font:700 12px Inter,system-ui,sans-serif;border:2px solid #fff;'
+                        f'box-shadow:0 1px 4px rgba(15,23,42,.35);">{number}</div>'
                     ),
-                    icon_size=(28, 28),
-                    icon_anchor=(14, 14),
+                    icon_size=(26, 26),
+                    icon_anchor=(13, 13),
                 ),
             ).add_to(tourist_map)
 
@@ -563,18 +574,20 @@ def build_map(itinerary, hotels, restaurants, dest, use_live):
     for hotel in hotels:
         folium.Marker(
             [hotel["lat"], hotel["lon"]],
-            tooltip=ui.esc(f"🏨 {hotel['name']} ({hotel['tier']})"),
-            icon=folium.Icon(color="lightgray", icon="home"),
+            tooltip=ui.esc(f"Stay: {hotel['name']} ({hotel['tier']})"),
+            icon=folium.Icon(color="darkgreen", icon="home"),
         ).add_to(tourist_map)
 
     for restaurant in restaurants:
         folium.CircleMarker(
             [restaurant["lat"], restaurant["lon"]],
             radius=6,
-            color="#fbb315",
+            color="#ffffff",
+            weight=2,
             fill=True,
-            fill_opacity=0.9,
-            tooltip=ui.esc(f"🍽️ {restaurant['name']} - {restaurant['must_try']}"),
+            fill_color=ui.AMBER,
+            fill_opacity=1,
+            tooltip=ui.esc(f"Eat: {restaurant['name']} - {restaurant['must_try']}"),
         ).add_to(tourist_map)
 
     if len(all_points) >= 2:
@@ -594,7 +607,7 @@ def safe_section(render, *args):
         render(*args)
     except Exception:  # noqa: BLE001 - last line of defence for the live demo
         st.warning(
-            "This section hit an unexpected problem. Switch on **Demo Mode** in the "
+            "This section hit an unexpected problem. Switch on **Demo mode** in the "
             "sidebar for guaranteed offline data."
         )
         with st.expander("Technical details"):
@@ -605,13 +618,24 @@ def maps_search_url(*parts):
     return "https://www.google.com/maps/search/?api=1&query=" + quote_plus(", ".join(map(str, parts)))
 
 
-def source_chips(sources):
-    html = ""
-    for name, source in sources.items():
-        icon = "🟢" if source == "live" else "🟡"
-        label = "LIVE" if source == "live" else ("ESTIMATE" if source == "estimate" else "OFFLINE")
-        html += f'<span class="chip">{icon} {ui.esc(name)}: {label}</span>'
-    return html
+def source_summary(sources):
+    """Short, human status line: which data is offline/estimated."""
+
+    offline = [name.lower() for name, source in sources.items() if source == "demo"]
+    estimated = [name.lower() for name, source in sources.items() if source == "estimate"]
+
+    parts = []
+    if offline:
+        parts.append("curated guide for " + ", ".join(offline))
+    if estimated:
+        parts.append("estimated " + " and ".join(estimated))
+    if not parts:
+        return "all sources responding"
+    return "; ".join(parts)
+
+
+def money(value):
+    return f"₹{value:,.0f}"
 
 
 # ----------------------------------
@@ -619,31 +643,10 @@ def source_chips(sources):
 # ----------------------------------
 
 with st.sidebar:
-    st.markdown("## ⚙️ Control Center")
+    st.markdown('<div class="brand">Smart <span>Travel</span> Planner</div>', unsafe_allow_html=True)
+    st.caption("Karnataka edition")
 
-    st.toggle(
-        "🛡️ Demo Mode (offline-safe)",
-        key="force_demo",
-        help="Uses curated offline data only. Turn ON before presenting if Wi-Fi is unreliable.",
-    )
-    st.toggle(
-        "🖼️ Load place photos",
-        key="show_photos",
-        help="Fetches photos from Wikimedia Commons (needs internet; skipped in Demo Mode).",
-    )
-
-    st.markdown("**API status**")
-    st.markdown(
-        f"{'✅' if geoapify_key() else '❌'} Geoapify (places, hotels, routes)  \n"
-        f"{'✅' if fuel_api_key() else '❌'} APIMitra (live fuel price)  \n"
-        "✅ OSRM routing & Wikimedia photos (no key)"
-    )
-    if not geoapify_key():
-        st.caption("No Geoapify key found - the app runs on curated offline data. "
-                   "Add keys in `.streamlit/secrets.toml` to go live.")
-
-    st.divider()
-    st.markdown("## 🎬 Demo Trips")
+    ui.sidebar_title("Demo trips")
 
     for preset_name, preset in DEMO_PRESETS.items():
         st.button(
@@ -654,20 +657,57 @@ with st.sidebar:
             width="stretch",
             help=preset["pitch"],
         )
+        st.markdown(
+            f'<div class="preset-pitch">{ui.esc(preset["starting_point"])} to '
+            f'{ui.esc(preset["destination"])} · {preset["days"]} days · {ui.esc(preset["interests"])}</div>',
+            unsafe_allow_html=True,
+        )
 
-    st.caption("Offline guides: " + " · ".join(sorted(DESTINATIONS)))
+    ui.sidebar_title("Trip controls")
+
+    st.toggle(
+        "Demo mode (offline-safe)",
+        key="force_demo",
+        help="Uses curated offline data only. Turn on before presenting if Wi-Fi is unreliable.",
+    )
+    st.toggle(
+        "Load place photos",
+        key="show_photos",
+        help="Fetches photos from Wikimedia Commons (needs internet; skipped in Demo mode).",
+    )
+
+    st.write("")
+
+    with st.expander("Data & API status"):
+        st.markdown(
+            f"**Geoapify** - places, hotels, routes: {'connected' if geoapify_key() else 'no key'}  \n"
+            f"**APIMitra** - live fuel price: {'connected' if fuel_api_key() else 'no key'}  \n"
+            "**OSRM / Wikimedia** - routing and photos: no key needed"
+        )
+        if not geoapify_key():
+            st.caption("Without a Geoapify key the app runs on curated offline data. "
+                       "Add keys in `.streamlit/secrets.toml` to go live.")
+
+        if st.session_state.trip:
+            st.markdown("**Current trip sources**")
+            st.markdown("  \n".join(
+                f"{name}: {'live' if source == 'live' else source if source == 'estimate' else 'offline guide'}"
+                for name, source in st.session_state.trip["sources"].items()
+            ))
+
+        st.caption("Offline guides: " + ", ".join(sorted(DESTINATIONS)))
 
 
 # ----------------------------------
-# HERO
+# HEADER
 # ----------------------------------
 
 ui.inject_css()
 
-ui.hero(
-    "✈️ AI Smart Travel Planner",
-    "Karnataka trips planned like a local: pacing, crowds, money leaks and safety - not just a list of places.",
-    ["🧠 Fatigue Index", "📡 Crowd Radar", "🔀 What-If Pivots", "🏨 Stays & Eats", "🚨 SOS-ready"],
+ui.masthead(
+    "Karnataka travel planner",
+    "Plan trips that actually work.",
+    "Itineraries built around pacing, crowds, budget and safety - not just a list of places to see.",
 )
 
 
@@ -677,9 +717,9 @@ ui.hero(
 
 with st.form("trip_form", border=True):
 
-    ui.section("🌍 Plan Your Trip", "Pick a demo trip in the sidebar, or enter your own.")
+    ui.section("Plan a trip", "Choose a demo trip in the sidebar, or enter your own details.")
 
-    col1, col2, col3 = st.columns(3)
+    col1, col2, col3 = st.columns(3, gap="medium")
 
     with col1:
         st.text_input("Starting location", key="f_start", placeholder="e.g. Bengaluru")
@@ -694,12 +734,14 @@ with st.form("trip_form", border=True):
     with col3:
         st.selectbox("Transport", TRANSPORT, key="f_transport")
         st.number_input(
-            "Vehicle mileage (km/l) - Car/Bike only",
+            "Vehicle mileage (km/l)",
             min_value=1.0, max_value=100.0, step=1.0, key="f_mileage",
+            help="Used for Car and Bike trips only.",
         )
-        st.selectbox("Fuel type - Car/Bike only", ["petrol", "diesel"], key="f_fuel")
+        st.selectbox("Fuel type", ["petrol", "diesel"], key="f_fuel",
+                     help="Used for Car and Bike trips only.")
 
-    submitted = st.form_submit_button("🚀 Generate Smart Travel Plan", type="primary", width="stretch")
+    submitted = st.form_submit_button("Generate Travel Plan", type="primary", width="stretch")
 
 
 if submitted or st.session_state.auto_run:
@@ -720,18 +762,18 @@ if submitted or st.session_state.auto_run:
 
     use_live = not st.session_state.force_demo
 
-    with st.spinner("🧭 Scouting places, stays, eats and routes..."):
+    with st.spinner("Finding places, stays, food and routes..."):
         try:
             trip, error = build_trip(inputs, use_live)
         except Exception:  # noqa: BLE001
-            trip, error = None, "Unexpected error while planning. Switch on Demo Mode and try again."
+            trip, error = None, "Unexpected error while planning. Switch on Demo mode and try again."
 
         # Live mode failed completely? Retry once with offline data.
         if trip is None and use_live and error and "outside Karnataka" not in error:
             fallback_trip, _ = build_trip(inputs, use_live=False)
             if fallback_trip:
                 trip, error = fallback_trip, None
-                st.toast("Live services unavailable - switched to offline data.", icon="🛡️")
+                st.toast("Live services unavailable - switched to offline data.")
 
     if error:
         st.error(error)
@@ -754,42 +796,19 @@ if submitted or st.session_state.auto_run:
 trip = st.session_state.trip
 
 if trip is None:
-    st.info("👈 Click a **Demo Trip** in the sidebar for an instant showcase, or fill the form and hit **Generate**.")
+    ui.callout("Pick a <b>demo trip</b> in the sidebar for an instant walkthrough, "
+               "or fill in the form and select <b>Generate Travel Plan</b>.", "info")
     st.stop()
 
 
 # ----------------------------------
-# WHAT-IF PIVOT CONTROLS
+# DERIVED PLAN (pure calculations - instant and offline-safe)
+# What-If values are already in st.session_state, so the plan can be computed
+# before the What-If widgets are drawn further down the page.
 # ----------------------------------
 
 inputs = trip["inputs"]
 dest_name = trip["dest"]["name"]
-
-status_col, share_col = st.columns([3, 1])
-status_col.markdown(
-    ui.mode_badge(overall_mode(trip["sources"])) + "&nbsp;&nbsp;" + source_chips(trip["sources"]),
-    unsafe_allow_html=True,
-)
-share_col.caption("🔗 This plan is saved in the page URL - copy it to share.")
-
-for note in trip["notes"]:
-    st.info(note)
-
-with st.container(border=True):
-    ui.section("🔀 What-If Pivot Controls", "Change the scenario - every tab below updates instantly, no reload.")
-
-    w1, w2, w3, w4 = st.columns([1.3, 1.5, 1, 1])
-    w1.slider("💸 Budget squeeze / boost (%)", -50, 50, step=10, key="wi_budget")
-    w2.radio("🚶 Pace", PACES, horizontal=True, key="wi_pace")
-    w3.toggle("🌧️ Rain forecast", key="wi_rain")
-    w3.toggle("👥 Dodge crowds", key="wi_crowds")
-    w4.toggle("⚖️ Auto-rebalance days", key="wi_rebalance")
-    w4.toggle("🥗 Veg-only food", key="wi_veg")
-
-
-# ----------------------------------
-# DERIVED PLAN (pure calculations - instant and offline-safe)
-# ----------------------------------
 
 effective_budget = round(inputs["budget"] * (1 + st.session_state.wi_budget / 100))
 people, days = inputs["people"], inputs["days"]
@@ -832,7 +851,7 @@ modes = compare_transport_modes(
 fatigue = trip_fatigue(itinerary)
 radar = crowd_radar(itinerary, trip["places"])
 trap = trap_score(radar)
-clashes = sum(1 for row in radar if row["Status"].startswith("🔴"))
+clashes = sum(1 for row in radar if row["Status"] == "Peak clash")
 
 scheduled_places = [a for d in itinerary for a in d["activities"]]
 hotel_picks = recommend_hotels(trip["hotels"], budget_plan["hotel_type"], center)
@@ -850,53 +869,94 @@ notes = what_if_notes(
     st.session_state.wi_crowds, dropped,
 )
 if st.session_state.wi_rebalance:
-    notes.append("⚖️ Auto-rebalance on: hard stops moved off your most tiring day.")
-
-
-# ----------------------------------
-# TRIP HEADER + KPI STRIP
-# ----------------------------------
+    notes.append("Auto-rebalance on: hard stops moved off your most tiring day.")
 
 guide = trip["guide"] or {}
-
-st.markdown(
-    f'<div class="card"><h4>🧳 {ui.esc(trip["start"]["name"])} → {ui.esc(dest_name)}</h4>'
-    f'<p>{ui.esc(guide.get("tagline", "Your Karnataka getaway"))}</p>'
-    f'<span class="chip">📅 {days} day(s)</span><span class="chip">👥 {people} traveller(s)</span>'
-    f'<span class="chip">🎯 {ui.esc(inputs["interests"])}</span>'
-    f'<span class="chip">🚘 {ui.esc(inputs["transport_mode"])}</span>'
-    f'<span class="chip">💰 ₹{effective_budget:,.0f}</span></div>',
-    unsafe_allow_html=True,
-)
-
 peak_day = fatigue["peak_day"]
 fatigue_status = peak_day["status"] if peak_day else "good"
 trap_status = "good" if trap < 40 else ("warning" if trap < 65 else "critical")
 money_status = "good" if budget_plan["within_budget"] else "critical"
 
+
+# ----------------------------------
+# TRIP HEADLINE, STATUS BAR, KPI CARDS
+# ----------------------------------
+
+ui.trip_headline(
+    trip["start"]["name"],
+    dest_name,
+    [
+        f"{days} day{'s' if days != 1 else ''}",
+        f"{people} traveller{'s' if people != 1 else ''}",
+        inputs["interests"],
+        inputs["transport_mode"],
+        f"Budget {money(effective_budget)}",
+    ],
+    guide.get("tagline", ""),
+)
+
+ui.status_bar(
+    overall_mode(trip["sources"]),
+    source_summary(trip["sources"]),
+    "Plan saved in the page URL - copy it to share",
+)
+
+for note in trip["notes"]:
+    ui.callout(ui.esc(note), "info")
+
 ui.kpi_strip([
     (
-        "Trip cost", f"₹{budget_plan['total']:,.0f}",
-        f"₹{budget_plan['remaining']:,.0f} left" if budget_plan["within_budget"]
-        else f"₹{abs(budget_plan['remaining']):,.0f} over",
+        "Budget",
+        f"{money(budget_plan['remaining'])} left" if budget_plan["within_budget"]
+        else f"{money(abs(budget_plan['remaining']))} over",
+        f"{money(budget_plan['total'])} of {money(effective_budget)}",
         money_status,
     ),
     (
-        "Fatigue index", f"{fatigue['average']}/100",
-        f"Peak: Day {peak_day['day']} {peak_day['level']}" if peak_day else "-",
+        "Pace",
+        f"Day {peak_day['day']}: {PACE_LABEL[peak_day['level']]}" if peak_day else "-",
+        f"Average fatigue {fatigue['average']}/100",
         fatigue_status,
     ),
-    ("Tourist-trap score", f"{trap}/100", f"{clashes} peak-hour clash(es)", trap_status),
+    ("Crowds", f"{trap}/100", f"{clashes} peak-hour clash{'es' if clashes != 1 else ''}", trap_status),
     (
-        "Road distance", f"{budget_plan['distance_km']:,.0f} km",
-        "one-way · " + ("live route" if trip["sources"]["Distance"] == "live" else "estimated"),
-        "info",
+        "Distance",
+        f"{budget_plan['distance_km']:,.0f} km",
+        "One-way, " + ("live route" if trip["sources"]["Distance"] == "live" else "estimated"),
+        None,
     ),
-    ("Stay tier", budget_plan["hotel_type"], f"₹{budget_plan['hotel_rate']:,}/room/night", "info"),
+    ("Stay", budget_plan["hotel_type"], f"{money(budget_plan['hotel_rate'])} per room-night", None),
 ])
 
-if notes:
-    st.markdown("".join(f'<span class="chip">{ui.esc(n)}</span>' for n in notes), unsafe_allow_html=True)
+st.write("")
+
+
+# ----------------------------------
+# WHAT-IF PIVOT CONTROLS
+# ----------------------------------
+
+with st.container(border=True, key="whatif_card"):
+    ui.section("What if…", "Change the scenario. Every tab below recalculates instantly.")
+
+    w1, w2, w3, w4 = st.columns([1.25, 1.55, 1.05, 1.15], gap="medium")
+    with w1:
+        st.slider("Budget adjustment (%)", -50, 50, step=10, key="wi_budget",
+                  help="Squeeze or boost the budget to see hotels and costs change.")
+    with w2:
+        st.radio("Pace", PACES, horizontal=True, key="wi_pace",
+                 help="Relaxed = 2 stops a day, Balanced = 3, Packed = 4.")
+    with w3:
+        st.toggle("Rain forecast", key="wi_rain")
+        st.toggle("Avoid crowds", key="wi_crowds")
+    with w4:
+        st.toggle("Auto-rebalance days", key="wi_rebalance")
+        st.toggle("Vegetarian only", key="wi_veg")
+
+    if notes:
+        st.markdown(
+            '<div class="scenario"><b>Scenario:</b> ' + " &nbsp;·&nbsp; ".join(ui.esc(n) for n in notes) + "</div>",
+            unsafe_allow_html=True,
+        )
 
 st.write("")
 
@@ -906,51 +966,55 @@ st.write("")
 # ----------------------------------
 
 tabs = st.tabs([
-    "🗓️ Itinerary & Fatigue",
-    "🗺️ Map",
-    "📡 Crowd Radar",
-    "🏨 Stays & Eats",
-    "💰 Budget",
-    "🧭 Briefings & SOS",
+    "Itinerary",
+    "Map",
+    "Crowd Radar",
+    "Stays & Eats",
+    "Budget",
+    "Briefings & SOS",
 ])
 
 
 def render_itinerary():
-    ui.section("🧠 Trip Fatigue & Pacing Index", "How hard each day really is - time on feet, walking, heat and transit.")
+    ui.section("Pacing", "How demanding each day is: time on your feet, walking, midday heat and transit.")
 
     if fatigue["days"]:
         st.altair_chart(fatigue_chart(fatigue), width="stretch")
+        st.caption("Dotted line at 70 marks an overpacked day.")
 
     if fatigue["overpacked"]:
         worst = fatigue["overpacked"][0]
         reasons = "; ".join(worst["reasons"]) or "too many demanding stops"
-        st.error(f"🚨 Day {worst['day']} is overpacked ({worst['score']}/100): {reasons}. Quick fixes:")
+        ui.callout(
+            f"<b>Day {worst['day']} is overpacked ({worst['score']}/100).</b> {ui.esc(reasons)}. "
+            "Try one of these fixes:",
+            "warning",
+        )
 
         b1, b2, b3 = st.columns(3)
-        b1.button("⚖️ Auto-rebalance days", on_click=enable_rebalance, width="stretch",
+        b1.button("Auto-rebalance days", on_click=enable_rebalance, width="stretch",
                   disabled=st.session_state.wi_rebalance)
-        b2.button("🐢 Switch to Relaxed pace", on_click=set_pace, args=("Relaxed",), width="stretch",
+        b2.button("Switch to relaxed pace", on_click=set_pace, args=("Relaxed",), width="stretch",
                   disabled=st.session_state.wi_pace == "Relaxed")
-        b3.button("➕ Add a day", on_click=add_day, width="stretch", disabled=days >= 10)
+        b3.button("Add a day", on_click=add_day, width="stretch", disabled=days >= 10)
     elif fatigue["days"]:
-        st.success("✅ Pacing looks healthy - no overpacked days.")
+        ui.callout("<b>Pacing looks healthy.</b> No overpacked days.", "good")
 
     for day in itinerary:
         day_score = next(d for d in fatigue["days"] if d["day"] == day["day"])
         color = DAY_COLORS[(day["day"] - 1) % len(DAY_COLORS)]
 
         st.markdown(
-            f'<div class="section-title" style="margin-top:18px">'
-            f'<span style="color:{color}">●</span> Day {day["day"]} '
-            f'<span class="chip">{ui.STATUS_ICONS[day_score["status"]]} {day_score["level"]} '
-            f'· {day_score["score"]}/100</span>'
-            f'<span class="chip">🚶 {day_score["walk_km"]} km</span>'
-            f'<span class="chip">🚗 {day_score["travel_minutes"]} min transit</span></div>',
+            f'<div class="day-head"><div class="name">'
+            f'<span class="dot" style="background:{color};width:10px;height:10px"></span>Day {day["day"]}</div>'
+            f'<div class="facts">{ui.dot(day_score["status"])}'
+            f'{PACE_LABEL[day_score["level"]]} pace · {day_score["score"]}/100 · '
+            f'{day_score["walk_km"]} km walking · {day_score["travel_minutes"]} min transit</div></div>',
             unsafe_allow_html=True,
         )
 
         if not day["activities"]:
-            st.info("Free day - explore at your own pace, or add places by choosing a busier pace.")
+            ui.callout("Free day. Explore at your own pace, or choose a busier pace to add places.", "info")
             continue
 
         for activity in day["activities"]:
@@ -960,34 +1024,35 @@ def render_itinerary():
                     trip["restaurants"], activity["lat"], activity["lon"], st.session_state.wi_veg
                 )
                 lunch_text = (
-                    f"Nearby pick: <b>{ui.esc(lunch['name'])}</b> - try the {ui.esc(lunch['must_try'])}"
-                    if lunch else "Grab a local meals plate nearby."
+                    f"<b>{ui.esc(lunch['name'])}</b> nearby, try the {ui.esc(lunch['must_try'].lower())}"
+                    if lunch else "grab a local meals plate nearby"
                 )
                 st.markdown(
-                    f'<div class="connector">🍽️ 12:30 PM · Lunch break · {lunch_text}</div>',
+                    f'<div class="connector">12:30 PM &nbsp;Lunch break &nbsp;·&nbsp; {lunch_text}</div>',
                     unsafe_allow_html=True,
                 )
             elif activity["travel_minutes"]:
                 st.markdown(
-                    f'<div class="connector">↓ 🚗 ~{activity["travel_minutes"]} min to next stop</div>',
+                    f'<div class="connector">{activity["travel_minutes"]} min to the next stop</div>',
                     unsafe_allow_html=True,
                 )
 
-            crowd = int(activity["crowd"])
-            tags = (
-                f'<span class="chip">{"🏠 Indoor" if activity["indoor"] else "🌤️ Outdoor"}</span>'
-                f'<span class="chip">💪 Effort {ui.meter(activity["effort"])}</span>'
-                f'<span class="chip">👥 Crowd {ui.meter(crowd)}</span>'
-                f'<span class="chip">⏱️ {ui.esc(activity["duration"])}</span>'
-            )
+            facts = [
+                "Indoor" if activity["indoor"] else "Outdoor",
+                f"Effort {int(round(float(activity['effort'])))}/5",
+                f"Crowds {int(activity['crowd'])}/5",
+                activity["duration"],
+            ]
             if activity.get("entry_fee"):
-                tags += f'<span class="chip">🎟️ ₹{int(activity["entry_fee"])}</span>'
+                facts.append(f"₹{int(activity['entry_fee'])} entry")
 
             body = (
-                f'<div class="stop"><div class="time">{ui.esc(activity["time"])}</div><div>'
-                f'<h4>{ui.esc(activity["place"])}</h4>'
-                f'<p>{ui.esc(activity["description"])}</p>{tags}'
-                f'<p class="muted" style="margin-top:6px">💡 {ui.esc(activity["smart_tip"])}</p>'
+                f'<div class="stop"><div class="time">{ui.esc(activity["time"])}'
+                f'<small>until {ui.esc(activity["end_time"])}</small></div><div>'
+                f'<div class="title" style="font-size:1.05rem;font-weight:700">{ui.esc(activity["place"])}</div>'
+                f'<div class="tag">{ui.tag_line(*facts)}</div>'
+                f'<div class="note">{ui.esc(activity["description"])}</div>'
+                f'<div class="tip"><b>Local tip</b> &nbsp;{ui.esc(activity["smart_tip"])}</div>'
                 f'</div></div>'
             )
 
@@ -999,29 +1064,26 @@ def render_itinerary():
                 photo_col, card_col = st.columns([1, 3])
                 photo_col.image(image["url"], width="stretch")
                 photo_col.caption(f"Photo: {image['license']}")
-                card_col.markdown(f'<div class="card card-accent" style="--accent:{color}">{body}</div>',
-                                  unsafe_allow_html=True)
+                card_col.markdown(f'<div class="card">{body}</div>', unsafe_allow_html=True)
             else:
-                st.markdown(f'<div class="card card-accent" style="--accent:{color}">{body}</div>',
-                            unsafe_allow_html=True)
+                st.markdown(f'<div class="card">{body}</div>', unsafe_allow_html=True)
 
 
 def render_map():
-    ui.section("🗺️ Interactive Trip Map", "Numbered stops per day, hotels (🏠) and food spots (🟡).")
+    ui.section("Map", "Numbered stops for each day, with recommended stays and places to eat.")
 
-    legend = "".join(
-        f'<span class="chip" style="border-color:{DAY_COLORS[(d["day"] - 1) % len(DAY_COLORS)]}">'
-        f'<span style="color:{DAY_COLORS[(d["day"] - 1) % len(DAY_COLORS)]}">●</span> Day {d["day"]}</span>'
-        for d in itinerary
+    ui.legend(
+        [(DAY_COLORS[(d["day"] - 1) % len(DAY_COLORS)], f"Day {d['day']}") for d in itinerary]
+        + [("#2E7D32", "Stays"), (ui.AMBER, "Food")]
     )
-    st.markdown(legend, unsafe_allow_html=True)
 
     tourist_map = build_map(itinerary, hotel_picks["best"], restaurant_picks, trip["dest"], trip["use_live"])
     st.iframe(tourist_map.get_root().render(), height=540)
 
-    st.caption("Map tiles load from the internet. Dashed lines = straight-line links (road routes need Live mode).")
+    st.caption("Map tiles load from the internet. Dashed lines are straight-line links; "
+               "road routes appear in live mode.")
 
-    with st.expander("📋 Stop coordinates (works offline)"):
+    with st.expander("Stop coordinates (works offline)"):
         st.dataframe(
             pd.DataFrame([
                 {"Day": d["day"], "Time": a["time"], "Place": a["place"], "Lat": a["lat"], "Lon": a["lon"]}
@@ -1032,29 +1094,40 @@ def render_map():
         )
 
 
+STATUS_TEXT_COLOR = {"Peak clash": ui.RED, "Busy": ui.AMBER, "Good timing": ui.TEAL}
+
+
 def render_radar():
     ui.section(
-        "📡 Crowd & Tourist-Trap Radar",
-        "We compare your arrival time with each place's peak-crowd window - and suggest smarter timing.",
+        "Crowd Radar",
+        "Your arrival time at each stop compared with its peak-crowd window, with better times to go.",
     )
 
     c1, c2, c3 = st.columns(3)
-    c1.markdown(ui.kpi("Trap score", f"{trap}/100", "lower is better", trap_status), unsafe_allow_html=True)
-    c2.markdown(ui.kpi("Peak clashes", clashes, "arrivals during rush hour",
+    c1.markdown(ui.kpi("Tourist-trap score", f"{trap}/100", "Lower is better", trap_status),
+                unsafe_allow_html=True)
+    c2.markdown(ui.kpi("Peak clashes", clashes, "Arrivals during rush hour",
                        "critical" if clashes else "good"), unsafe_allow_html=True)
     c3.markdown(
-        ui.kpi("Quiet gems used", sum(1 for r in radar if r["crowd_level"] <= 2), "low-crowd stops", "info"),
+        ui.kpi("Quiet stops", sum(1 for r in radar if r["crowd_level"] <= 2), "Low-crowd places in the plan"),
         unsafe_allow_html=True,
     )
+    st.write("")
 
     if clashes and not st.session_state.wi_crowds:
-        st.warning("You'll hit rush hour at some stops. Flip **👥 Dodge crowds** above to auto-fix the timing.")
+        ui.callout("You'll arrive at some stops during rush hour. Turn on <b>Avoid crowds</b> "
+                   "above to reschedule them automatically.", "warning")
     elif clashes:
-        st.info("Some clashes remain even with crowd-smart ordering - see the smarter angles below.")
+        ui.callout("A few clashes remain even with crowd-aware ordering. See the better angles below.", "info")
 
     if radar:
+        table = pd.DataFrame(radar).drop(columns=["crowd_level"])
+        styled = table.style.map(
+            lambda value: f"color: {STATUS_TEXT_COLOR.get(value, ui.INK)}; font-weight: 600",
+            subset=["Status"],
+        )
         st.dataframe(
-            pd.DataFrame(radar).drop(columns=["crowd_level"]),
+            styled,
             hide_index=True,
             width="stretch",
             column_config={
@@ -1065,134 +1138,128 @@ def render_radar():
 
     hot = [r for r in radar if r["crowd_level"] >= 4]
     if hot:
-        st.markdown("#### 🎯 Smarter angles for the busiest spots")
+        ui.subhead("Better angles for the busiest stops")
         cols = st.columns(2)
         for index, row in enumerate(hot):
-            alternative = (
-                f"<p>🌿 Quiet alternative nearby: <b>{ui.esc(row['Quiet alternative'])}</b></p>"
-                if row["Quiet alternative"] else ""
-            )
+            status_color = STATUS_TEXT_COLOR.get(row["Status"], ui.MUTED)
+            body = f'<div class="tip"><b>Local tip</b> &nbsp;{ui.esc(row["Smarter angle"])}</div>'
+            if row["Quiet alternative"]:
+                body += (f'<div class="fine">Quieter alternative: '
+                         f'<b style="color:{ui.INK}">{ui.esc(row["Quiet alternative"])}</b></div>')
             with cols[index % 2]:
                 ui.card(
                     row["Place"],
-                    f"<p>{row['Status']} · arriving {ui.esc(row['Arrive'])} · peak {ui.esc(row['Peak window'])}</p>"
-                    f"<p>⏰ Go at <b>{ui.esc(row['Go instead at'])}</b></p>"
-                    f"<p>💡 {ui.esc(row['Smarter angle'])}</p>{alternative}",
-                    accent=ui.STATUS_COLORS["critical" if row["Status"].startswith("🔴") else "warning"],
-                    icon="📍",
+                    figure=f'<span style="color:{status_color}">{ui.esc(row["Status"])}</span>',
+                    tag=ui.tag_line(f"Day {row['Day']}", f"Arrive {row['Arrive']}", f"Peak {row['Peak window']}"),
+                    note=f"Better time: {row['Go instead at']}",
+                    body=body,
                 )
 
 
-def hotel_card(hotel, label, extra=""):
-    rating = f"⭐ {hotel['rating']}" if hotel.get("rating") else "⭐ n/a"
-    stay_cost = hotel["price"] * budget_plan["rooms"] * budget_plan["nights"]
+def hotel_card(hotel, label, fine_extra=""):
+    rating = f"{hotel['rating']} ★" if hotel.get("rating") else "Unrated"
+    rooms, nights = budget_plan["rooms"], budget_plan["nights"]
+    stay_cost = hotel["price"] * rooms * nights
     ui.card(
-        f"{hotel['name']}",
-        f'<span class="chip">{ui.esc(label)}</span><span class="chip">{ui.esc(hotel["tier"])}</span>'
-        f'<span class="chip">{rating}</span>'
-        f'<p>📍 {ui.esc(hotel["area"])} · ₹{hotel["price"]:,.0f}/night</p>'
-        f'<p>✨ {ui.esc(hotel["highlight"])}</p>'
-        f'<p class="muted">Your stay: {budget_plan["rooms"]} room(s) × {budget_plan["nights"]} night(s) '
-        f'≈ ₹{stay_cost:,.0f}{ui.esc(extra)}</p>'
-        f'<p><a href="{maps_search_url(hotel["name"], dest_name)}" target="_blank">View on map ↗</a></p>',
-        accent="#9887ef",
-        icon="🏨",
+        hotel["name"],
+        figure=f'{money(hotel["price"])} <small>/ night</small>',
+        tag=ui.tag_line(label, hotel["tier"], rating, highlight_first=True),
+        note=hotel["highlight"],
+        fine=f"{hotel['area']} · {rooms} room{'s' if rooms != 1 else ''} × {nights} "
+             f"night{'s' if nights != 1 else ''} ≈ {money(stay_cost)}{fine_extra}",
+        link=("View on map", maps_search_url(hotel["name"], dest_name)),
     )
 
 
 def render_stays():
     ui.section(
-        "🏨 Where to Stay",
-        f"Budget planner picked the {budget_plan['hotel_type']} tier for ₹{effective_budget:,.0f}. "
-        "Try the budget slider to see picks change.",
+        "Where to stay",
+        f"The budget planner chose the {budget_plan['hotel_type']} tier for {money(effective_budget)}. "
+        "Move the budget slider to see the picks change.",
     )
 
     best = hotel_picks["best"]
     if not best:
-        st.info("No hotel data available for this destination.")
+        ui.callout("No hotel data available for this destination.", "info")
     else:
-        cols = st.columns(min(3, len(best)))
+        cols = st.columns(min(3, len(best)), gap="medium")
         for index, hotel in enumerate(best):
             with cols[index % len(cols)]:
-                hotel_card(hotel, "🏆 Top pick" if index == 0 else "Good option")
+                hotel_card(hotel, "Top pick" if index == 0 else "Good option")
 
-        s1, s2 = st.columns(2)
+        rooms_nights = budget_plan["rooms"] * budget_plan["nights"]
+        s1, s2 = st.columns(2, gap="medium")
         with s1:
             if hotel_picks["saver"]:
                 saver = hotel_picks["saver"]
-                saving = (budget_plan["hotel_rate"] - saver["price"]) * budget_plan["rooms"] * budget_plan["nights"]
-                hotel_card(saver, "💸 Saver swap",
-                           f" · saves ~₹{saving:,.0f}" if saving > 0 else "")
+                saving = (budget_plan["hotel_rate"] - saver["price"]) * rooms_nights
+                hotel_card(saver, "Saver swap", f" · saves about {money(saving)}" if saving > 0 else "")
         with s2:
             if hotel_picks["splurge"]:
                 splurge = hotel_picks["splurge"]
-                extra = (splurge["price"] - budget_plan["hotel_rate"]) * budget_plan["rooms"] * budget_plan["nights"]
+                extra = (splurge["price"] - budget_plan["hotel_rate"]) * rooms_nights
                 affordable = budget_plan["remaining"] >= extra
-                hotel_card(splurge, "💎 Splurge",
-                           f" · +₹{extra:,.0f} " + ("(you can afford it!)" if affordable else "(over budget)"))
+                hotel_card(splurge, "Splurge",
+                           f" · +{money(extra)} " + ("(within budget)" if affordable else "(over budget)"))
 
-    ui.section("🍽️ Where to Eat", "Ranked by local fame, price fit and distance - not by ad spend.")
+    ui.section("Where to eat", "Ranked by local reputation, price fit and distance - not by ad spend.")
 
     if not restaurant_picks:
-        st.info("No restaurant matches - try turning off Veg-only.")
+        ui.callout("No restaurant matches. Try turning off <b>Vegetarian only</b>.", "info")
     else:
-        cols = st.columns(3)
+        cols = st.columns(3, gap="medium")
         for index, restaurant in enumerate(restaurant_picks):
             with cols[index % 3]:
-                veg = "🟢 Veg" if restaurant.get("veg") else "🔴 Non-veg"
                 ui.card(
                     restaurant["name"],
-                    f'<span class="chip">{ui.esc(restaurant["tag"])}</span><span class="chip">{veg}</span>'
-                    f'<p>🍛 {ui.esc(restaurant["cuisine"])}</p>'
-                    f'<p>⭐ Must-try: <b>{ui.esc(restaurant["must_try"])}</b></p>'
-                    f'<p class="muted">≈ ₹{restaurant["price_for_two"]:,.0f} for two</p>'
-                    f'<p><a href="{maps_search_url(restaurant["name"], dest_name)}" target="_blank">'
-                    f'View on map ↗</a></p>',
-                    accent="#fbb315",
-                    icon="🍽️",
+                    figure=f'{money(restaurant["price_for_two"])} <small>for two</small>',
+                    tag=ui.tag_line(restaurant["tag"], "Veg" if restaurant.get("veg") else "Non-veg",
+                                    restaurant["cuisine"], highlight_first=True),
+                    note=f"Must try: {restaurant['must_try']}",
+                    link=("View on map", maps_search_url(restaurant["name"], dest_name)),
                 )
 
 
 def render_budget():
-    ui.section("💰 AI Budget Planner", budget_plan["price_type"] + " - adjust with the What-If slider.")
+    ui.section("Budget", budget_plan["price_type"] + ". Adjust with the budget slider above.")
 
     ui.kpi_strip([
-        ("Total", f"₹{budget_plan['total']:,.0f}", f"budget ₹{effective_budget:,.0f}", money_status),
-        ("Per person", f"₹{budget_plan['per_person']:,.0f}", "", None),
-        ("Per day", f"₹{budget_plan['per_day']:,.0f}", "", None),
-        ("Round trip", f"{budget_plan['round_trip_km']:,.0f} km", inputs["transport_mode"], "info"),
+        ("Total", money(budget_plan["total"]), f"Budget {money(effective_budget)}", money_status),
+        ("Per person", money(budget_plan["per_person"]), f"{people} traveller{'s' if people != 1 else ''}", None),
+        ("Per day", money(budget_plan["per_day"]), f"{days} day{'s' if days != 1 else ''}", None),
+        ("Round trip", f"{budget_plan['round_trip_km']:,.0f} km", inputs["transport_mode"], None),
     ])
     st.write("")
 
     if budget_plan["within_budget"]:
-        st.success(f"✅ Within budget - ₹{budget_plan['remaining']:,.0f} to spare.")
+        ui.callout(f"<b>Within budget</b> with {money(budget_plan['remaining'])} to spare.", "good")
     else:
-        st.error(f"🚨 Over budget by ₹{abs(budget_plan['remaining']):,.0f}. Try the saver hotel or a cheaper mode.")
+        ui.callout(f"<b>Over budget by {money(abs(budget_plan['remaining']))}.</b> "
+                   "Try the saver hotel or a cheaper transport mode.", "critical")
 
-    left, right = st.columns(2)
+    left, right = st.columns(2, gap="large")
     with left:
-        st.markdown("#### 📊 Where the money goes")
+        ui.subhead("Where the money goes")
         st.altair_chart(expense_chart(budget_plan["details"]), width="stretch")
     with right:
-        st.markdown("#### 🚦 Same trip, every transport mode")
+        ui.subhead("The same trip by every transport mode")
         st.altair_chart(mode_chart(modes, effective_budget), width="stretch")
-        st.caption("Dashed line = your budget.")
+        st.caption("Dashed amber line marks your budget.")
 
-    st.markdown("#### 🕳️ Budget leak detector")
-    for leak in leaks:
-        st.markdown(f"- {leak}")
-
-    for suggestion in budget_plan["suggestions"]:
-        st.markdown(f"- 🤖 {suggestion}")
+    ui.subhead("Budget leaks")
+    st.markdown(
+        '<div class="card">' + ui.bullet_list(leaks + budget_plan["suggestions"]) + "</div>",
+        unsafe_allow_html=True,
+    )
 
     fuel_info = budget_plan["fuel_info"]
     if fuel_info:
-        st.markdown("#### ⛽ Fuel calculation")
+        ui.subhead("Fuel")
         f1, f2, f3, f4 = st.columns(4)
         f1.metric(f"{budget_plan['fuel_type'].title()} price", f"₹{fuel_info['price']:.2f}/L")
         f2.metric("Mileage", f"{budget_plan['vehicle_mileage']:.0f} km/L")
         f3.metric("Fuel needed", f"{budget_plan['fuel_required']} L")
-        f4.metric("Fuel cost", f"₹{budget_plan['fuel_cost']:,.0f}")
+        f4.metric("Fuel cost", money(budget_plan["fuel_cost"]))
         st.caption(
             f"{budget_plan['vehicles']} vehicle(s) · price source: "
             + (f"live ({fuel_info['city']}, {fuel_info['updated_at'] or 'date n/a'})"
@@ -1200,8 +1267,11 @@ def render_budget():
         )
 
 
+SOS_OPTIONS = ["Near my destination", "Device GPS", "Enter coordinates"]
+
+
 def render_briefings():
-    ui.section("🧭 Smart Micro-Briefings", "Everything you'd normally learn the hard way, on one screen.")
+    ui.section("Briefings", "The practical things you'd normally learn the hard way, on one screen.")
 
     tips = guide.get("tips") or GENERIC_TIPS
     hospitals = trip["hospitals"]
@@ -1212,60 +1282,61 @@ def render_briefings():
 
     ground_tips = []
     if peak_day:
-        ground_tips.append(f"Day {peak_day['day']} is your hardest ({peak_day['score']}/100) - book an auto for the last stop.")
+        ground_tips.append(f"Day {peak_day['day']} is your hardest ({peak_day['score']}/100) - "
+                           "book an auto for the last stop.")
     if clashes:
-        ground_tips.append(f"Start by 08:30 to dodge {clashes} rush-hour clash(es).")
+        ground_tips.append(f"Start by 08:30 to avoid {clashes} rush-hour clash{'es' if clashes != 1 else ''}.")
     if st.session_state.wi_rain:
         ground_tips.append("Rain plan on: pack a poncho, quick-dry footwear and a dry bag for your phone.")
     ground_tips.append(f"Best season: {guide.get('best_season', 'October - February')}.")
     ground_tips.append("Keep ₹500-1,000 in cash for autos, temples and parking.")
 
-    c1, c2 = st.columns(2)
+    numbers = [f"{number} - {label}" for number, label in emergency_numbers()]
+
+    c1, c2 = st.columns(2, gap="medium")
     with c1:
-        ui.card("Local practicalities", ui.bullet_list(tips), accent="#338ced", icon="🧭")
-        ui.card("Budget leaks", ui.bullet_list(leaks), accent="#fbb315", icon="💸")
+        ui.card("Local practicalities", kicker="Know before you go", body=ui.bullet_list(tips))
+        ui.card("Budget leaks", kicker="Money", body=ui.bullet_list(leaks))
     with c2:
-        numbers = [f"{number} - {label}" for number, label in emergency_numbers()]
         ui.card(
             "Safety & GPS readiness",
-            ui.bullet_list(numbers + [
+            kicker="Safety",
+            body=ui.bullet_list(numbers + [
                 f"Nearest hospital: {nearest_hospital}",
-                "GPS: works on https / localhost; destination-based fallback is always ready ✅",
+                "GPS works on https or localhost; the destination-based fallback is always available.",
             ]),
-            accent="#dc3c3d",
-            icon="🛡️",
         )
-        ui.card("On-the-ground quick tips", ui.bullet_list(ground_tips), accent="#00a888", icon="⚡")
+        ui.card("On the ground", kicker="Quick tips", body=ui.bullet_list(ground_tips))
 
     # ---------------- SOS ----------------
     st.divider()
-    ui.section("🚨 Emergency SOS - Nearby Hospitals", "Three ways to locate you - one of them always works.")
+    ui.section("Emergency: nearby hospitals", "Three ways to find your location - one of them always works.")
 
     gps = read_coords(st.query_params, "sos_lat", "sos_lon")
 
-    options = ["📍 Near my destination", "🛰️ Device GPS", "✍️ Enter coordinates"]
     if gps:
-        st.session_state.setdefault("sos_source", options[1])
+        st.session_state.setdefault("sos_source", SOS_OPTIONS[1])
 
-    choice = st.radio("Locate me using", options, horizontal=True, key="sos_source")
+    choice = st.radio("Locate me using", SOS_OPTIONS, horizontal=True, key="sos_source")
 
     point = None
 
-    if choice == options[0]:
+    if choice == SOS_OPTIONS[0]:
         point = center
         st.caption(f"Using the centre of {dest_name}.")
 
-    elif choice == options[1]:
+    elif choice == SOS_OPTIONS[1]:
         if gps:
             point = gps
-            st.success(f"GPS fix received: {gps[0]:.4f}, {gps[1]:.4f} (near {nearest_city(*gps)}).")
+            ui.callout(f"<b>GPS location received:</b> {gps[0]:.4f}, {gps[1]:.4f} "
+                       f"(near {ui.esc(nearest_city(*gps))}).", "good")
             st.button("Clear GPS location", on_click=clear_gps)
         else:
             st.html(
-                gps_request_html("sos_lat", "sos_lon", "🛰️ Share my live location"),
+                gps_request_html("sos_lat", "sos_lon", "Share my live location"),
                 unsafe_allow_javascript=True,
             )
-            st.caption("The page reloads once with your location - your plan is restored automatically.")
+            st.caption("The page reloads once with your location; your plan is restored automatically.")
 
     else:
         m1, m2 = st.columns(2)
@@ -1283,24 +1354,22 @@ def render_briefings():
             hospitals_df, source = cached_hospitals(point[0], point[1], trip["use_live"])
 
     if hospitals_df.empty:
-        st.warning("No hospitals found in our data near this point. **Call 108 (ambulance) or 112 now.**")
+        ui.callout("<b>No hospitals found in our data near this point.</b> "
+                   "Call 108 (ambulance) or 112 now.", "critical")
         return
 
-    st.caption(f"{len(hospitals_df)} found · source: {'LIVE' if source == 'live' else 'offline guide'}")
+    st.caption(f"{len(hospitals_df)} found · source: {'live' if source == 'live' else 'offline guide'}")
 
-    map_col, list_col = st.columns([3, 2])
+    map_col, list_col = st.columns([3, 2], gap="medium")
     with map_col:
-        st.map(hospitals_df, latitude="Latitude", longitude="Longitude", zoom=11, color="#dc3c3d")
+        st.map(hospitals_df, latitude="Latitude", longitude="Longitude", zoom=11, color=ui.RED)
     with list_col:
         for _, hospital in hospitals_df.head(6).iterrows():
             ui.card(
                 hospital["Hospital / Clinic"],
-                f'<p>{ui.esc(hospital["Address"])}</p>'
-                f'<p>📏 {hospital["Distance (km)"]} km · '
-                f'<a href="{directions_url(hospital["Latitude"], hospital["Longitude"])}" target="_blank">'
-                f'Directions ↗</a></p>',
-                accent="#dc3c3d",
-                icon="🏥",
+                figure=f'{hospital["Distance (km)"]} km',
+                note=hospital["Address"],
+                link=("Directions", directions_url(hospital["Latitude"], hospital["Longitude"])),
             )
 
 
@@ -1317,7 +1386,8 @@ with tabs[4]:
 with tabs[5]:
     safe_section(render_briefings)
 
+st.write("")
 st.caption(
     "Estimates only - verify prices, timings and bookings before travel. "
-    "Offline data is curated for demo purposes. Built with Streamlit."
+    "Offline data is curated for demo purposes."
 )

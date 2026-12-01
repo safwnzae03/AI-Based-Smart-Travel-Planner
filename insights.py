@@ -233,11 +233,11 @@ def crowd_radar(itinerary, all_places):
             clash = _in_window(arrival, activity.get("peak", ""))
 
             if clash and crowd >= 4:
-                status = "🔴 Peak clash"
+                status = "Peak clash"
             elif clash or crowd >= 4:
-                status = "🟠 Busy"
+                status = "Busy"
             else:
-                status = "🟢 Smart timing"
+                status = "Good timing"
 
             alternative = ""
             if crowd >= 4 and quiet_pool:
@@ -268,7 +268,7 @@ def trap_score(radar_rows):
     points = 0
     for row in radar_rows:
         points += row["crowd_level"] * 12
-        if row["Status"].startswith("🔴"):
+        if row["Status"] == "Peak clash":
             points += 25
 
     return min(100, round(points / len(radar_rows)))
@@ -294,37 +294,37 @@ def budget_leaks(budget_plan, mode_comparison, itinerary_places, people):
 
         if cheapest["mode"] != budget_plan["transport_mode"] and saving > 300:
             leaks.append(
-                f"🚌 Transport is {share:.0%} of your spend. Switching to "
+                f"Transport is {share:.0%} of your spend. Switching to "
                 f"{cheapest['mode']} saves about ₹{saving:,.0f}."
             )
 
     real_fees = sum(int(p.get("entry_fee", 0) or 0) for p in itinerary_places) * people
     if real_fees:
         leaks.append(
-            f"🎟️ Entry tickets for your exact stops: ~₹{real_fees:,.0f} "
+            f"Entry tickets for your exact stops: ~₹{real_fees:,.0f} "
             f"(budgeted sightseeing: ₹{details.get('Sightseeing', 0):,.0f})."
         )
 
     traps = [p["name"] for p in itinerary_places if int(p.get("crowd", 0)) >= 5]
     if traps:
         leaks.append(
-            f"🪤 Tourist-trap pricing likely near {', '.join(traps[:2])}: "
+            f"Tourist-trap pricing likely near {', '.join(traps[:2])}: "
             "eat 300 m away from the gate to pay local prices."
         )
 
     if budget_plan["remaining"] < 0:
         leaks.append(
-            f"🚨 You're ₹{abs(budget_plan['remaining']):,.0f} over budget - try the "
-            "'Budget squeeze' slider or a cheaper hotel tier."
+            f"You're ₹{abs(budget_plan['remaining']):,.0f} over budget - try the "
+            "budget slider or a cheaper hotel tier."
         )
     elif budget_plan["remaining"] > 0.25 * budget_plan["budget"]:
         leaks.append(
-            f"💎 ₹{budget_plan['remaining']:,.0f} unused - enough for a hotel upgrade "
+            f"₹{budget_plan['remaining']:,.0f} unused - enough for a hotel upgrade "
             "or a premium experience."
         )
 
     if not leaks:
-        leaks.append("✅ No obvious leaks - this plan is well balanced.")
+        leaks.append("No obvious leaks - this plan is well balanced.")
 
     return leaks
 
@@ -339,27 +339,27 @@ def what_if_notes(budget_shift, rainy, pace, avoid_crowds, dropped_places):
     notes = []
 
     if budget_shift < 0:
-        notes.append(f"💸 Budget squeezed by {abs(budget_shift)}% - hotel tier and leaks recalculated.")
+        notes.append(f"Budget squeezed by {abs(budget_shift)}% - hotel tier and leaks recalculated.")
     elif budget_shift > 0:
-        notes.append(f"💰 Budget boosted by {budget_shift}% - upgrades unlocked where possible.")
+        notes.append(f"Budget boosted by {budget_shift}% - upgrades unlocked where possible.")
 
     if rainy:
         if dropped_places:
             notes.append(
-                "🌧️ Rain plan: outdoor stops moved to the morning, indoor ones to the "
+                "Rain plan: outdoor stops moved to the morning, indoor ones to the "
                 "afternoon showers; postponed "
                 + ", ".join(dropped_places[:3])
                 + " (slippery / exposed)."
             )
         else:
-            notes.append("🌧️ Rain plan: outdoor stops in the morning, indoor ones for afternoon showers.")
+            notes.append("Rain plan: outdoor stops in the morning, indoor ones for afternoon showers.")
 
     if pace == "Relaxed":
-        notes.append("🐢 Relaxed pace: max 2 stops/day with longer breaks.")
+        notes.append("Relaxed pace: max 2 stops/day with longer breaks.")
     elif pace == "Packed":
-        notes.append("⚡ Packed pace: up to 4 stops/day - watch the Fatigue Index.")
+        notes.append("Packed pace: up to 4 stops/day - watch the Fatigue Index.")
 
     if avoid_crowds:
-        notes.append("👥 Crowd-smart ordering: busiest places scheduled at opening time.")
+        notes.append("Crowd-smart ordering: busiest places scheduled at opening time.")
 
     return notes

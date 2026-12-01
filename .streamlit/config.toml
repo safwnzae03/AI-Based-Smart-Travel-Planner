@@ -1,9 +1,37 @@
 [theme]
-base = "dark"
-primaryColor = "#a855f7"
-backgroundColor = "#0b1020"
-secondaryBackgroundColor = "#151b2e"
-textColor = "#e5e7eb"
+base = "light"
+
+# Canvas & surfaces
+backgroundColor = "#FAF9F6"            # warm alabaster page
+secondaryBackgroundColor = "#F1F5F9"   # inputs, sidebar, subtle fills
+borderColor = "#E2E8F0"
+dataframeBorderColor = "#E2E8F0"
+dataframeHeaderBackgroundColor = "#F8FAFC"
+dataframeHeaderTextColor = "#475569"
+showWidgetBorder = true
+showSidebarBorder = true
+
+# Text & accents
+textColor = "#0F172A"                  # slate charcoal
+primaryColor = "#0F766E"               # deep teal
+linkColor = "#0F766E"
+linkUnderline = false
+greenColor = "#0F766E"
+orangeColor = "#D97706"
+yellowColor = "#D97706"
+redColor = "#B91C1C"
+blueColor = "#334155"
+
+# Typography (Inter is loaded in ui.py; system fonts are the fallback)
+font = "Inter, 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
+headingFont = "Inter, 'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif"
+headingFontWeights = [700, 650, 600]
+baseFontSize = 15
+baseRadius = "10px"
+buttonRadius = "8px"
+
+# Chart colors (teal first, slate neutrals)
+chartCategoricalColors = ["#0F766E", "#D97706", "#334155", "#0EA5E9", "#9333EA", "#B91C1C"]
 
 [server]
 runOnSave = false

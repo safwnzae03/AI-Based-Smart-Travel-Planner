@@ -1,15 +1,15 @@
-# ✈️ AI-Based Smart Travel Planner (Karnataka)
+# AI-Based Smart Travel Planner (Karnataka)
 
 A Streamlit app that plans Karnataka trips **like a local**, going beyond a map search:
 
 | Feature | What it does |
 |---|---|
-| 🧠 **Trip Fatigue & Pacing Index** | Scores each day 0-100 from effort, walking, midday heat and transit, flags overpacked days and offers one-click fixes (auto-rebalance, relaxed pace, add a day). |
-| 📡 **Crowd & Tourist-Trap Radar** | Compares your arrival time with each place's peak-crowd window, suggests better timing and quiet alternatives. |
-| 🔀 **What-If Pivot Controls** | Budget squeeze/boost, rain forecast, pace, crowd-dodging and veg-only food. Everything updates instantly with no API calls. |
-| 🏨 **Stays & Eats** | Hotel picks in the tier your budget allows, plus saver/splurge swaps. Restaurants are ranked by local fame and price fit. |
-| 💰 **Budget Planner** | Expense breakdown, the same trip costed by every transport mode, and a budget-leak detector. |
-| 🧭 **Micro-Briefings & SOS** | Local practicalities, emergency numbers, and nearby hospitals via destination, device GPS or manual coordinates. |
+| **Trip Fatigue & Pacing Index** | Scores each day 0-100 from effort, walking, midday heat and transit, flags overpacked days and offers one-click fixes (auto-rebalance, relaxed pace, add a day). |
+| **Crowd & Tourist-Trap Radar** | Compares your arrival time with each place's peak-crowd window, suggests better timing and quiet alternatives. |
+| **What-If Pivot Controls** | Budget squeeze/boost, rain forecast, pace, crowd-dodging and veg-only food. Everything updates instantly with no API calls. |
+| **Stays & Eats** | Hotel picks in the tier your budget allows, plus saver/splurge swaps. Restaurants are ranked by local fame and price fit. |
+| **Budget Planner** | Expense breakdown, the same trip costed by every transport mode, and a budget-leak detector. |
+| **Micro-Briefings & SOS** | Local practicalities, emergency numbers, and nearby hospitals via destination, device GPS or manual coordinates. |
 
 ## Run it
 

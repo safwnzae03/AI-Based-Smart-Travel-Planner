@@ -36,7 +36,7 @@ def read_coords(params, lat_key="gps_lat", lon_key="gps_lon"):
 
 
 def gps_request_html(lat_key="gps_lat", lon_key="gps_lon",
-                     button_label="📍 Get My Current Location"):
+                     button_label="Get my current location"):
     """HTML + JavaScript for a 'share my location' button."""
 
     # json.dumps safely turns Python strings into JavaScript strings.
@@ -44,13 +44,13 @@ def gps_request_html(lat_key="gps_lat", lon_key="gps_lon",
     lon_js = json.dumps(lon_key)
 
     return f"""
-    <div style="font-family:sans-serif">
+    <div style="font-family:Inter,system-ui,sans-serif">
       <button id="gpsButton"
-        style="padding:12px 20px;background:linear-gradient(90deg,#ff4b6e,#ff8a3d);
-               color:white;border:0;border-radius:12px;cursor:pointer;font-weight:700;">
+        style="padding:10px 18px;background:#0F766E;color:#fff;border:0;border-radius:8px;
+               cursor:pointer;font-weight:600;font-size:14px;font-family:Inter,system-ui,sans-serif;">
         {button_label}
       </button>
-      <p id="gpsStatus" style="margin-top:8px;opacity:.85"></p>
+      <p id="gpsStatus" style="margin-top:8px;color:#475569;font-size:13px"></p>
     </div>
 
     <script>
@@ -93,7 +93,7 @@ def main():
 
     st.set_page_config(page_title="GPS Location Test", page_icon="📍")
 
-    st.title("📍 Device GPS Location Test")
+    st.title("Device GPS location test")
     st.write("Detect your current location using your device.")
 
     coords = read_coords(st.query_params)

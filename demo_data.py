@@ -632,7 +632,7 @@ EMERGENCY_NUMBERS = [
 # ----------------------------------
 
 DEMO_PRESETS = {
-    "👑 Royal Mysuru Weekend": {
+    "Royal Mysuru Weekend": {
         "starting_point": "Bengaluru",
         "destination": "Mysuru",
         "budget": 18000,
@@ -644,7 +644,7 @@ DEMO_PRESETS = {
         "fuel_type": "petrol",
         "pitch": "Palaces, silk and Mysore pak - a classic heritage road trip.",
     },
-    "🏛️ Hampi Ruins Expedition": {
+    "Hampi Ruins Expedition": {
         "starting_point": "Bengaluru",
         "destination": "Hampi",
         "budget": 30000,
@@ -656,7 +656,7 @@ DEMO_PRESETS = {
         "fuel_type": "petrol",
         "pitch": "UNESCO ruins, boulder sunrises and a coracle ride - packed on purpose to show the Fatigue Index.",
     },
-    "☕ Coorg Coffee & Waterfalls": {
+    "Coorg Coffee & Waterfalls": {
         "starting_point": "Mangaluru",
         "destination": "Madikeri",
         "budget": 6000,
