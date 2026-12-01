@@ -1,11 +1,37 @@
+"""
+Automatic trip budget estimator.
+
+Demo-proof by design:
+    * Road distance:  Geoapify (if key) -> free OSRM -> straight line x 1.3
+    * Fuel price:     APIMitra (if key) -> default Bengaluru prices
+Each result records its source so the UI can say LIVE or ESTIMATE.
+
+All prices are approximate, model-based estimates - not live quotations.
+"""
 
 import math
+
 import requests
 import streamlit as st
 
+from config import HTTP_TIMEOUT, fuel_api_key, geoapify_key
+from demo_data import DEFAULT_FUEL_PRICES
 
-ROUTING_URL = "https://api.geoapify.com/v1/routing"
+
+GEOAPIFY_ROUTING_URL = "https://api.geoapify.com/v1/routing"
+OSRM_URL = "https://router.project-osrm.org/route/v1/driving/"
 FUEL_URL = "https://api.apimitra.in/fuel"
+
+TRANSPORT_MODES = ["Bus", "Train", "Car", "Bike", "Flight"]
+DEFAULT_MILEAGE = {"Car": 18.0, "Bike": 45.0}
+
+# Hotel price per room per night for each tier (₹)
+HOTEL_RATES = {"Budget": 1500, "Standard": 3200, "Premium": 8000}
+
+# Per person, per day (₹)
+FOOD_PER_DAY = 450
+LOCAL_TRANSPORT_PER_DAY = 200
+SIGHTSEEING_PER_DAY = 250
 
 
 # --------------------------------
@@ -13,133 +39,153 @@ FUEL_URL = "https://api.apimitra.in/fuel"
 # --------------------------------
 
 def haversine_distance(lat1, lon1, lat2, lon2):
-    """Calculate straight-line distance in kilometres."""
+    """Straight-line distance in kilometres."""
 
     radius = 6371
 
-    lat1, lon1, lat2, lon2 = map(
-        math.radians, [lat1, lon1, lat2, lon2]
-    )
+    lat1, lon1, lat2, lon2 = map(math.radians, [lat1, lon1, lat2, lon2])
 
     dlat = lat2 - lat1
     dlon = lon2 - lon1
 
-    a = (
-        math.sin(dlat / 2) ** 2
-        + math.cos(lat1)
-        * math.cos(lat2)
-        * math.sin(dlon / 2) ** 2
-    )
+    a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
 
-    return radius * 2 * math.atan2(
-        math.sqrt(a), math.sqrt(1 - a)
-    )
+    return radius * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
 
 
-def get_road_distance(start_coords, destination_coords):
-    """Get road distance from Geoapify."""
+@st.cache_data(ttl=86400, show_spinner=False)
+def _geoapify_road_km(start, dest, api_key):
 
-    api_key = st.secrets["GEOAPIFY_API_KEY"]
-
-    start_lat, start_lon = start_coords
-    dest_lat, dest_lon = destination_coords
-
-    params = {
-        "waypoints": (
-            f"{start_lat},{start_lon}|{dest_lat},{dest_lon}"
-        ),
-        "mode": "drive",
-        "format": "json",
-        "apiKey": api_key
-    }
-    headers = {
-    "x-api-key": st.secrets["apk_94e4dd16ee38"]
-}
     response = requests.get(
-        ROUTING_URL,
-        params=params,
-        timeout=30
+        GEOAPIFY_ROUTING_URL,
+        params={
+            "waypoints": f"{start[0]},{start[1]}|{dest[0]},{dest[1]}",
+            "mode": "drive",
+            "format": "json",
+            "apiKey": api_key,
+        },
+        timeout=HTTP_TIMEOUT,
     )
+    response.raise_for_status()
 
-    if response.status_code != 200:
-        raise ValueError(
-        f"API Status: {response.status_code} | "
-        f"API Message: {response.text}"
+    results = response.json().get("results", [])
+    if not results or results[0].get("distance") is None:
+        raise ValueError("No route returned")
+
+    return results[0]["distance"] / 1000
+
+
+@st.cache_data(ttl=86400, show_spinner=False)
+def _osrm_road_km(start, dest):
+
+    response = requests.get(
+        f"{OSRM_URL}{start[1]},{start[0]};{dest[1]},{dest[0]}",
+        params={"overview": "false"},
+        timeout=HTTP_TIMEOUT,
     )
+    response.raise_for_status()
 
     data = response.json()
-    results = data.get("results", [])
+    if data.get("code") != "Ok" or not data.get("routes"):
+        raise ValueError("No route returned")
 
-    if not results:
-        raise ValueError("No road route was returned.")
+    return data["routes"][0]["distance"] / 1000
 
-    distance_m = results[0].get("distance")
 
-    if distance_m is None:
-        raise ValueError("Route distance is missing.")
+def get_road_distance(start_coords, destination_coords, use_live=True):
+    """
+    Return (km, source). source is "live" or "estimate".
+    Never raises.
+    """
 
-    return distance_m / 1000
+    start = (round(float(start_coords[0]), 5), round(float(start_coords[1]), 5))
+    dest = (round(float(destination_coords[0]), 5), round(float(destination_coords[1]), 5))
+
+    if use_live:
+        api_key = geoapify_key()
+
+        attempts = []
+        if api_key:
+            attempts.append(lambda: _geoapify_road_km(start, dest, api_key))
+        attempts.append(lambda: _osrm_road_km(start, dest))
+
+        for attempt in attempts:
+            try:
+                km = attempt()
+                if km and km > 0:
+                    return km, "live"
+            except (requests.RequestException, ValueError, KeyError, TypeError, IndexError):
+                continue
+
+    # Roads are rarely straight: ~1.3x the straight line is a good estimate.
+    km = haversine_distance(start[0], start[1], dest[0], dest[1]) * 1.3
+
+    return max(km, 1.0), "estimate"
 
 
 # --------------------------------
 # AUTOMATIC FUEL PRICE
 # --------------------------------
-@st.cache_data(ttl=3600)
-def get_fuel_price(fuel_type="petrol"):
 
-    url = "https://api.apimitra.in/fuel"
+@st.cache_data(ttl=3600, show_spinner=False)
+def _live_fuel_price(fuel_type, api_key):
 
-    params = {"city": "bangalore"}
-
-    api_key = st.secrets["APIMITRA_API_KEY"]
-
-    headers = {
-        "x-api-key": api_key
-    }
-
-    # First create the response
     response = requests.get(
-        url,
-        params=params,
-        headers=headers,
-        timeout=20
+        FUEL_URL,
+        params={"city": "bangalore"},
+        headers={"x-api-key": api_key},
+        timeout=HTTP_TIMEOUT,
     )
+    response.raise_for_status()
 
-    # Then check the response
-    if response.status_code != 200:
-        raise ValueError(
-            f"Fuel API returned {response.status_code}: {response.text}"
-        )
-
-    # Finally read the JSON
     data = response.json()
+    price_data = data.get("price") if isinstance(data, dict) else None
+    selected = price_data.get(fuel_type) if isinstance(price_data, dict) else None
 
-    if not isinstance(data, dict):
-        return None
-
-    price_data = data.get("price")
-
-    if not isinstance(price_data, dict):
-        return None
-
-    selected_fuel = price_data.get(fuel_type)
-
-    if (
-        not isinstance(selected_fuel, dict)
-        or selected_fuel.get("price") is None
-    ):
-        return None
-
-    try:
-        price = float(selected_fuel["price"])
-    except (TypeError, ValueError):
+    if not isinstance(selected, dict) or selected.get("price") is None:
         return None
 
     return {
-        "city": price_data.get("location") or "Unknown",
-        "price": price,
-        "updated_at": data.get("fetched_at")
+        "city": price_data.get("location") or "Bengaluru",
+        "price": float(selected["price"]),
+        "updated_at": data.get("fetched_at"),
     }
+
+
+def get_fuel_price(fuel_type="petrol", use_live=True):
+    """Return {"city", "price", "updated_at", "source"}. Never raises."""
+
+    fuel_type = fuel_type if fuel_type in DEFAULT_FUEL_PRICES else "petrol"
+    api_key = fuel_api_key()
+
+    if use_live and api_key:
+        try:
+            live = _live_fuel_price(fuel_type, api_key)
+            if live:
+                return {**live, "source": "live"}
+        except (requests.RequestException, ValueError, KeyError, TypeError):
+            pass
+
+    return {
+        "city": "Bengaluru (typical)",
+        "price": DEFAULT_FUEL_PRICES[fuel_type],
+        "updated_at": None,
+        "source": "estimate",
+    }
+
+
+# --------------------------------
+# HOTEL TIER
+# --------------------------------
+
+def choose_hotel_tier(money_per_room_night):
+    if money_per_room_night >= HOTEL_RATES["Premium"]:
+        return "Premium"
+    if money_per_room_night >= HOTEL_RATES["Standard"]:
+        return "Standard"
+    return "Budget"
+
+
 # --------------------------------
 # MAIN BUDGET CALCULATOR
 # --------------------------------
@@ -154,193 +200,93 @@ def estimate_trip_budget(
     journey_distance_km=None,
     vehicle_mileage=None,
     fuel_type="petrol",
-    start_city="Bangalore"
+    fuel_info=None,
 ):
     """
-    Estimate trip expenses automatically.
+    Estimate trip expenses.
 
-    Car and bike fuel costs use:
-    - Vehicle mileage
-    - Automatically fetched fuel price
-    - Complete itinerary distance
-
-    Other transport estimates are illustrative.
+    journey_distance_km: one-way road distance (pass it in to avoid an API call)
+    fuel_info:           result of get_fuel_price() (only needed for Car/Bike)
     """
 
+    travellers = int(travellers)
+    days = int(days)
+
     if travellers < 1 or days < 1:
-        raise ValueError(
-            "Travellers and days must be at least 1."
-        )
+        raise ValueError("Travellers and days must be at least 1.")
 
-    # --------------------------------
-    # JOURNEY DISTANCE
-    # --------------------------------
-
-    if journey_distance_km is not None:
+    # ---------- distance ----------
+    if journey_distance_km and journey_distance_km > 0:
         road_km = float(journey_distance_km)
     else:
-        road_km = get_road_distance(
-            start_coords,
-            destination_coords
-        )
-
-    if road_km <= 0:
-        raise ValueError("Journey distance must be positive.")
+        road_km, _ = get_road_distance(start_coords, destination_coords)
 
     round_trip_km = road_km * 2
 
-    # Straight-line distance for flight estimates
     air_km = haversine_distance(
-        start_coords[0],
-        start_coords[1],
-        destination_coords[0],
-        destination_coords[1]
+        float(start_coords[0]), float(start_coords[1]),
+        float(destination_coords[0]), float(destination_coords[1]),
     )
 
-    # --------------------------------
-    # TRANSPORT ESTIMATION
-    # --------------------------------
-
+    # ---------- transport ----------
     mode = transport_mode.lower()
-
-    fuel_info = None
     fuel_required = None
     fuel_cost = None
+    vehicles = None
 
     if mode == "bus":
-
-        transport = max(
-            round_trip_km * 1.8 * travellers,
-            300 * travellers
-        )
+        transport = max(round_trip_km * 1.8 * travellers, 300 * travellers)
 
     elif mode == "train":
-
-        transport = max(
-            round_trip_km * 1.1 * travellers,
-            200 * travellers
-        )
+        transport = max(round_trip_km * 1.1 * travellers, 200 * travellers)
 
     elif mode == "flight":
+        transport = max((air_km * 5 + 1800) * 2 * travellers, 3500 * travellers)
 
-        transport = max(
-            (air_km * 5 + 1800) * 2 * travellers,
-            3500 * travellers
-        )
+    elif mode in ("car", "bike"):
 
-    elif mode in ["car", "bike"]:
-
-        if vehicle_mileage is None or vehicle_mileage <= 0:
-            raise ValueError(
-                "Please enter valid vehicle mileage in km/litre."
-            )
-
-        if not start_city or not start_city.strip():
-            raise ValueError(
-                "Please provide the starting city for fuel pricing."
-            )
-
-        # Fetch automatic fuel price
-        fuel_info = get_fuel_price(fuel_type)
+        if not vehicle_mileage or vehicle_mileage <= 0:
+            vehicle_mileage = DEFAULT_MILEAGE[transport_mode.title()]
 
         if fuel_info is None:
-            raise ValueError(
-                "Fuel price data is unavailable. Please try again later."
-            )
+            fuel_info = get_fuel_price(fuel_type)
 
-        fuel_price = fuel_info["price"]
+        # A bike carries 2 people, a car 5 - more people means more vehicles.
+        seats = 2 if mode == "bike" else 5
+        vehicles = math.ceil(travellers / seats)
 
-        # Calculate fuel requirement
-        fuel_required = round(
-            round_trip_km / vehicle_mileage,
-            2
-        )
-
-        # Calculate fuel expense
-        fuel_cost = round(
-            fuel_required * fuel_price
-        )
-
+        fuel_required = round(round_trip_km / vehicle_mileage * vehicles, 2)
+        fuel_cost = round(fuel_required * fuel_info["price"])
         transport = fuel_cost
 
     else:
-
-        raise ValueError(
-            "Unsupported transportation method."
-        )
+        raise ValueError(f"Unsupported transportation method: {transport_mode}")
 
     transport = round(transport)
 
-    # --------------------------------
-    # OTHER EXPENSE ESTIMATES
-    # --------------------------------
-
+    # ---------- daily expenses ----------
     nights = max(days - 1, 1)
-
     rooms = math.ceil(travellers / 2)
 
-    food = travellers * days * 350
+    food = travellers * days * FOOD_PER_DAY
+    local_transport = travellers * days * LOCAL_TRANSPORT_PER_DAY
+    sightseeing = travellers * days * SIGHTSEEING_PER_DAY
 
-    local_transport = travellers * days * 200
+    basic_expenses = transport + food + local_transport + sightseeing
 
-    sightseeing = travellers * days * 250
+    # ---------- accommodation ----------
+    # Keep room for the 8% emergency reserve, so the chosen hotel tier
+    # never pushes an otherwise-affordable trip over budget.
+    available_for_hotel = max(total_budget / 1.08 - basic_expenses, 0)
+    hotel_type = choose_hotel_tier(available_for_hotel / (rooms * nights))
+    hotel_rate = HOTEL_RATES[hotel_type]
+    accommodation = rooms * nights * hotel_rate
 
-    basic_expenses = (
-        transport
-        + food
-        + local_transport
-        + sightseeing
-    )
-
-    # --------------------------------
-    # ACCOMMODATION SELECTION
-    # --------------------------------
-
-    available_for_hotel = max(
-        total_budget - basic_expenses,
-        0
-    )
-
-    available_per_room_night = (
-        available_for_hotel / (rooms * nights)
-    )
-
-    if available_per_room_night >= 3500:
-
-        hotel_type = "Premium"
-        hotel_rate = 3500
-
-    elif available_per_room_night >= 1800:
-
-        hotel_type = "Standard"
-        hotel_rate = 1800
-
-    else:
-
-        hotel_type = "Budget"
-        hotel_rate = 1000
-
-    accommodation = (
-        rooms * nights * hotel_rate
-    )
-
-    # --------------------------------
-    # EMERGENCY RESERVE
-    # --------------------------------
-
-    subtotal = (
-        basic_expenses + accommodation
-    )
-
+    # ---------- totals ----------
+    subtotal = basic_expenses + accommodation
     emergency = round(subtotal * 0.08)
-
     estimated_total = subtotal + emergency
-
     remaining = total_budget - estimated_total
-
-    # --------------------------------
-    # EXPENSE DETAILS
-    # --------------------------------
 
     expenses = {
         "Transportation": transport,
@@ -348,86 +294,98 @@ def estimate_trip_budget(
         "Food": food,
         "Local Transportation": local_transport,
         "Sightseeing": sightseeing,
-        "Emergency Reserve": emergency
+        "Emergency Reserve": emergency,
     }
 
-    # --------------------------------
-    # SUGGESTIONS
-    # --------------------------------
-
+    # ---------- suggestions ----------
     suggestions = []
 
     if remaining >= 0:
+        suggestions.append(f"Approximately ₹{remaining:,.0f} remains after estimated expenses.")
 
-        suggestions.append(
-            f"Approximately ₹{remaining:,.0f} remains "
-            "after estimated expenses."
-        )
-
-        if (
-            hotel_type == "Budget"
-            and remaining >= rooms * nights * 800
-        ):
-
-            suggestions.append(
-                "You may be able to upgrade to a standard hotel."
-            )
-
-        elif (
-            hotel_type == "Standard"
-            and remaining >= rooms * nights * 1700
-        ):
-
-            suggestions.append(
-                "You may be able to upgrade to a premium hotel."
-            )
-
-        suggestions.append(
-            "You can keep the remaining money as savings "
-            "or spend it on additional activities."
-        )
-
+        next_tier = {"Budget": "Standard", "Standard": "Premium"}.get(hotel_type)
+        if next_tier:
+            upgrade_cost = rooms * nights * (HOTEL_RATES[next_tier] - hotel_rate)
+            if remaining >= upgrade_cost:
+                suggestions.append(
+                    f"You can afford a {next_tier} hotel (+₹{upgrade_cost:,.0f})."
+                )
     else:
-
-        suggestions.append(
-            f"You need approximately ₹{abs(remaining):,.0f} "
-            "more than your available budget."
-        )
-
-        suggestions.append(
-            "Try cheaper transport, shared accommodation "
-            "or fewer paid sightseeing activities."
-        )
-
-    # --------------------------------
-    # FINAL RESULT
-    # --------------------------------
+        suggestions.append(f"You need approximately ₹{abs(remaining):,.0f} more than your budget.")
+        suggestions.append("Try cheaper transport, shared rooms or fewer paid attractions.")
 
     return {
         "distance_km": round(road_km, 1),
         "round_trip_km": round(round_trip_km, 1),
         "transport_mode": transport_mode,
         "hotel_type": hotel_type,
+        "hotel_rate": hotel_rate,
+        "rooms": rooms,
+        "nights": nights,
         "details": expenses,
         "total": round(estimated_total),
         "budget": float(total_budget),
         "remaining": round(remaining),
-        "per_person": round(
-            estimated_total / travellers
-        ),
-        "per_day": round(
-            estimated_total / days
-        ),
+        "per_person": round(estimated_total / travellers),
+        "per_day": round(estimated_total / days),
         "suggestions": suggestions,
         "within_budget": remaining >= 0,
         "price_type": "Estimated, not live quotations",
-
-        # Fuel information
-        "fuel_info": fuel_info,
+        # Fuel information (None for bus/train/flight)
+        "fuel_info": fuel_info if mode in ("car", "bike") else None,
         "fuel_required": fuel_required,
         "fuel_cost": fuel_cost,
-        "fuel_type": (
-            fuel_type if mode in ["car", "bike"] else None
-        ),
-        "vehicle_mileage": vehicle_mileage
+        "fuel_type": fuel_type if mode in ("car", "bike") else None,
+        "vehicle_mileage": vehicle_mileage if mode in ("car", "bike") else None,
+        "vehicles": vehicles,
     }
+
+
+def compare_transport_modes(total_budget, travellers, days, start_coords, destination_coords,
+                            road_km, fuel_prices, current_mode, current_mileage=None):
+    """
+    Estimate the same trip with every transport mode (for the chart).
+
+    Only the transport cost changes - hotel tier, food etc. stay exactly as in
+    the current plan - so the comparison is apples-to-apples.
+    """
+
+    current = estimate_trip_budget(
+        total_budget, travellers, days, current_mode,
+        start_coords, destination_coords,
+        journey_distance_km=road_km,
+        vehicle_mileage=current_mileage,
+        fuel_info=fuel_prices,
+    )
+    current_transport = current["details"]["Transportation"]
+
+    rows = []
+
+    for mode in TRANSPORT_MODES:
+
+        mileage = None
+        fuel_info = None
+
+        if mode in ("Car", "Bike"):
+            mileage = current_mileage if (mode == current_mode and current_mileage) else DEFAULT_MILEAGE[mode]
+            fuel_info = fuel_prices
+
+        plan = estimate_trip_budget(
+            total_budget, travellers, days, mode,
+            start_coords, destination_coords,
+            journey_distance_km=road_km,
+            vehicle_mileage=mileage,
+            fuel_info=fuel_info,
+        )
+
+        transport = plan["details"]["Transportation"]
+
+        rows.append({
+            "mode": mode,
+            "transport": transport,
+            # same trip, only transport swapped (+8% emergency reserve on the difference)
+            "total": round(current["total"] + (transport - current_transport) * 1.08),
+            "selected": mode == current_mode,
+        })
+
+    return rows

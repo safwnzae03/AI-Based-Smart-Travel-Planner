@@ -267,6 +267,9 @@ def recommend_dynamic_places(
 
     dataframe = remove_duplicates(dataframe)
 
+    if dataframe.empty:
+        return dataframe
+
     scores = []
     matched_interests = []
 
@@ -335,3 +338,107 @@ def recommend_dynamic_places(
         .head(limit)
         .reset_index(drop=True)
     )
+
+
+# ----------------------------------
+# HOTEL RECOMMENDATIONS
+# ----------------------------------
+
+TIER_ORDER = ["Budget", "Standard", "Premium"]
+
+
+def _km_between(lat1, lon1, lat2, lon2):
+    """Quick distance in km (good enough for ranking nearby options)."""
+
+    try:
+        dlat = (float(lat2) - float(lat1)) * 111
+        dlon = (float(lon2) - float(lon1)) * 111 * 0.97
+        return (dlat ** 2 + dlon ** 2) ** 0.5
+    except (TypeError, ValueError):
+        return 99.0
+
+
+def _hotel_score(hotel, center):
+    rating = hotel.get("rating") or 4.0
+    distance = _km_between(hotel.get("lat"), hotel.get("lon"), *center) if center else 0
+    return rating * 20 - distance * 2
+
+
+def recommend_hotels(hotels, tier, center=None, limit=3):
+    """
+    Return {"best": [...], "saver": hotel|None, "splurge": hotel|None}.
+
+    best    -> top picks in the tier the budget planner chose
+    saver   -> best option one tier cheaper (to stretch the budget)
+    splurge -> best option one tier higher (if the budget allows later)
+    """
+
+    if not hotels:
+        return {"best": [], "saver": None, "splurge": None}
+
+    def top(in_tier, n):
+        ranked = sorted(
+            (h for h in hotels if h.get("tier") == in_tier),
+            key=lambda h: _hotel_score(h, center),
+            reverse=True,
+        )
+        return ranked[:n]
+
+    best = top(tier, limit)
+
+    # No hotel in that tier? Use the closest tiers instead of showing nothing.
+    if not best:
+        best = sorted(hotels, key=lambda h: _hotel_score(h, center), reverse=True)[:limit]
+
+    index = TIER_ORDER.index(tier) if tier in TIER_ORDER else 1
+    saver = top(TIER_ORDER[index - 1], 1) if index > 0 else []
+    splurge = top(TIER_ORDER[index + 1], 1) if index < len(TIER_ORDER) - 1 else []
+
+    return {
+        "best": best,
+        "saver": saver[0] if saver else None,
+        "splurge": splurge[0] if splurge else None,
+    }
+
+
+# ----------------------------------
+# RESTAURANT RECOMMENDATIONS
+# ----------------------------------
+
+LEGEND_WORDS = ("legend", "since", "institution", "iconic", "authentic", "classic")
+
+
+def recommend_restaurants(restaurants, budget_for_two, veg_only=False, center=None, limit=4):
+    """Rank restaurants by local fame, price fit and distance."""
+
+    options = [r for r in (restaurants or []) if r.get("veg") or not veg_only]
+
+    def score(restaurant):
+        points = 50
+
+        if any(word in str(restaurant.get("tag", "")).lower() for word in LEGEND_WORDS):
+            points += 25
+
+        price = restaurant.get("price_for_two") or 400
+        if price <= budget_for_two:
+            points += 15
+        else:
+            points -= min(30, (price - budget_for_two) / 20)
+
+        if center:
+            points -= _km_between(restaurant.get("lat"), restaurant.get("lon"), *center) * 3
+
+        return points
+
+    return sorted(options, key=score, reverse=True)[:limit]
+
+
+def nearest_restaurant(restaurants, lat, lon, veg_only=False):
+    """Closest suitable restaurant to a point (used for lunch suggestions)."""
+
+    options = [r for r in (restaurants or []) if r.get("veg") or not veg_only]
+
+    if not options or lat is None or lon is None:
+        return None
+
+    return min(options, key=lambda r: _km_between(r.get("lat"), r.get("lon"), lat, lon))
