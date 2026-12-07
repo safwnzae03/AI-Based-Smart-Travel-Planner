@@ -15,6 +15,7 @@ How the app is organised
                Budget, Micro-Briefings & SOS.
 """
 
+import re
 import traceback
 from urllib.parse import quote_plus
 
@@ -540,6 +541,22 @@ def mode_chart(rows, budget):
 # MAP
 # ----------------------------------
 
+CHART_BUILDERS = {"fatigue": fatigue_chart, "expense": expense_chart, "modes": mode_chart}
+
+
+@st.cache_data(show_spinner=False, max_entries=64)
+def chart_spec(name, *args):
+    """
+    Build a chart once per unique input and remember its finished spec.
+    Altair spends ~0.1 s validating every chart, so caching keeps clicks snappy.
+    """
+    return CHART_BUILDERS[name](*args).to_dict()
+
+
+def show_chart(name, *args):
+    st.vega_lite_chart(chart_spec(name, *args), width="stretch")
+
+
 def build_map(itinerary, hotels, restaurants, dest, use_live):
 
     # OpenStreetMap tiles need no API key; a light desaturation keeps the
@@ -1058,7 +1075,7 @@ def render_itinerary():
     ui.section("Pacing", "How demanding each day is: time on your feet, walking, midday heat and transit.")
 
     if fatigue["days"]:
-        st.altair_chart(fatigue_chart(fatigue), width="stretch")
+        show_chart("fatigue", fatigue)
         st.caption("Dotted line at 70 marks an overpacked day.")
 
     if fatigue["overpacked"]:
@@ -1167,6 +1184,19 @@ def render_itinerary():
         ui.timeline(color, items)
 
 
+def stable_map_html(folium_map):
+    """
+    Folium gives every map element a new random id each time, so the browser
+    thinks the map changed and reloads it on every click. Swapping the random
+    ids for numbered ones means an unchanged map gives exactly the same HTML,
+    and Streamlit leaves the loaded map alone.
+    """
+
+    ids = {}
+    html_text = folium_map.get_root().render()
+    return re.sub(r"[0-9a-f]{32}", lambda m: ids.setdefault(m.group(0), f"{len(ids):032x}"), html_text)
+
+
 def render_map():
     ui.section("Map", "Numbered stops for each day, with recommended stays and places to eat.")
 
@@ -1176,7 +1206,7 @@ def render_map():
     )
 
     tourist_map = build_map(itinerary, hotel_picks["best"], restaurant_picks, trip["dest"], trip["use_live"])
-    st.iframe(tourist_map.get_root().render(), height=540)
+    st.iframe(stable_map_html(tourist_map), height=540)
 
     st.caption("Map tiles load from the internet. Dashed lines are straight-line links; "
                "road routes appear in live mode.")
@@ -1334,10 +1364,10 @@ def render_budget():
     left, right = st.columns(2, gap="large")
     with left:
         ui.subhead("Where the money goes")
-        st.altair_chart(expense_chart(budget_plan["details"]), width="stretch")
+        show_chart("expense", budget_plan["details"])
     with right:
         ui.subhead("The same trip by every transport mode")
-        st.altair_chart(mode_chart(modes, effective_budget), width="stretch")
+        show_chart("modes", modes, effective_budget)
         st.caption("Dashed amber line marks your budget.")
 
     ui.subhead("Budget leaks")

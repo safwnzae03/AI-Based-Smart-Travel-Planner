@@ -9,8 +9,9 @@ Design rules
   (SF Pro on iPhone and Mac, Segoe UI on Windows, Roboto on Android).
 * Teal is the brand accent; green / amber / red only signal status, and
   colour is always paired with a text label.
-* Gentle motion: cards fade up on load and lift on hover. It all switches
-  off for people who turn on "reduce motion" in their device settings.
+* Gentle motion: the hero and widgets fade in, tab panels fade in on switch,
+  cards lift on hover. Only cheap properties (opacity, transform) animate, and
+  it all switches off when the device asks for reduced motion.
 
 Every piece of text that comes from a user or an API goes through esc()
 (html.escape) before it is placed inside HTML - this prevents broken
@@ -167,12 +168,14 @@ h1, h2, h3, .masthead h1, .hero h2, .section h3, .day-card .name, .kpi .value, .
 /* ---------- motion ---------- */
 @keyframes rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 @keyframes pop { from { opacity: 0; transform: scale(.97); } to { opacity: 1; transform: none; } }
+/* Only a few top-level pieces animate. Cards inside the tabs fade in with their
+   tab panel instead of one by one, so a click never replays dozens of animations. */
 .hero { animation: pop .6s var(--ease) both; }
-.kpi, .card, .day-card, .callout { animation: rise .5s var(--ease) both; }
+.kpi { animation: rise .5s var(--ease) both; }
 .kpi-grid > .kpi:nth-child(2) { animation-delay: .05s; } .kpi-grid > .kpi:nth-child(3) { animation-delay: .1s; }
 .kpi-grid > .kpi:nth-child(4) { animation-delay: .15s; } .kpi-grid > .kpi:nth-child(5) { animation-delay: .2s; }
 .kpi-grid > .kpi:nth-child(6) { animation-delay: .25s; }
-.kpi, .card, .day-card { transition: transform .25s var(--ease), box-shadow .25s var(--ease); }
+.kpi, .card { transition: transform .25s var(--ease); }
 .kpi:hover, .card:hover { transform: translateY(-3px); box-shadow: var(--shadow-lift); }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation: none !important; transition: none !important; }
@@ -202,11 +205,11 @@ h1, h2, h3, .masthead h1, .hero h2, .section h3, .day-card .name, .kpi .value, .
     position: relative; overflow: hidden; border-radius: 26px; padding: 34px 36px 30px 36px;
     color: #fff; box-shadow: 0 20px 50px -20px rgba(0,0,0,.45); margin: 6px 0 14px 0; isolation: isolate;
 }
-.hero::before, .hero::after {
-    content: ""; position: absolute; border-radius: 50%; filter: blur(50px); z-index: -1; opacity: .55;
-}
-.hero::before { width: 320px; height: 320px; right: -60px; top: -110px; background: var(--glow); }
-.hero::after { width: 260px; height: 260px; left: 30%; bottom: -170px; background: var(--glow); opacity: .3; }
+.hero::before, .hero::after { content: ""; position: absolute; border-radius: 50%; z-index: -1; pointer-events: none; }
+.hero::before { width: 520px; height: 520px; right: -160px; top: -260px; opacity: .55;
+                background: radial-gradient(circle, var(--glow) 0%, transparent 62%); }
+.hero::after { width: 460px; height: 460px; left: 22%; bottom: -330px; opacity: .3;
+               background: radial-gradient(circle, var(--glow) 0%, transparent 62%); }
 .hero .kicker { font-size: .74rem; font-weight: 700; letter-spacing: .14em; text-transform: uppercase; opacity: .8; }
 .hero h2 {
     font-size: 2.9rem; font-weight: 800; letter-spacing: -.035em; line-height: 1.05;
@@ -217,7 +220,6 @@ h1, h2, h3, .masthead h1, .hero h2, .section h3, .day-card .name, .kpi .value, .
 .hero .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .hero .chips span {
     background: rgba(255,255,255,.16); border: 1px solid rgba(255,255,255,.22);
-    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     padding: 6px 13px; border-radius: 999px; font-size: .86rem; font-weight: 600;
 }
 .hero .credit { position: absolute; right: 16px; bottom: 10px; font-size: .68rem; opacity: .65; }
@@ -342,7 +344,7 @@ h1, h2, h3, .masthead h1, .hero h2, .section h3, .day-card .name, .kpi .value, .
 .tl::before { content: ""; position: absolute; left: 9px; top: 24px; bottom: 24px; width: 2px;
               background: linear-gradient(var(--day), color-mix(in srgb, var(--day) 15%, transparent));
               border-radius: 2px; opacity: .55; }
-.tl-item { position: relative; margin-bottom: 10px; }
+.tl-item { position: relative; margin-bottom: 10px; content-visibility: auto; contain-intrinsic-size: auto 190px; }
 .tl-item::before {
     content: ""; position: absolute; left: -27px; top: 22px; width: 14px; height: 14px; border-radius: 50%;
     background: var(--day); border: 3px solid var(--canvas); box-shadow: 0 0 0 1px color-mix(in srgb, var(--day) 35%, transparent);
@@ -387,7 +389,7 @@ h1, h2, h3, .masthead h1, .hero h2, .section h3, .day-card .name, .kpi .value, .
 /* ---------- Streamlit widget polish ---------- */
 [data-testid="stForm"], div.st-key-whatif_card {
     background: var(--card) !important; border: 0 !important; border-radius: 22px !important;
-    box-shadow: var(--shadow); animation: rise .5s var(--ease) both;
+    box-shadow: var(--shadow);
 }
 [data-testid="stForm"] { padding: 24px 26px 20px 26px; }
 [data-testid="stForm"] .section { margin-top: 0; }
@@ -413,7 +415,7 @@ div.st-key-whatif_card { padding: 6px 22px 16px 22px; }
     position: sticky !important; top: 62px; z-index: 50; gap: 2px; width: fit-content; max-width: 100%;
     padding: 3px; border-radius: 14px; border: 0;
     background: rgba(229,229,234,.78) !important;
-    -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
     box-shadow: 0 6px 20px -12px rgba(0,0,0,.25);
 }
 .stTabs [role="tab"] { padding: 7px 16px; border-radius: 11px; transition: background .25s var(--ease), box-shadow .25s; }
@@ -432,7 +434,7 @@ div.st-key-whatif_card { padding: 6px 22px 16px 22px; }
 [data-testid="stDataFrame"] { border-radius: 16px; overflow: hidden; box-shadow: var(--shadow); }
 
 /* sidebar: frosted, like an iOS sheet */
-[data-testid="stSidebar"] { background: rgba(255,255,255,.72); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px); }
+[data-testid="stSidebar"] { background: #FFFFFF; }
 [data-testid="stSidebar"] .side-title {
     color: var(--faint); font-size: .7rem; font-weight: 700; letter-spacing: .12em;
     text-transform: uppercase; margin: 20px 0 8px 2px;
@@ -451,9 +453,7 @@ hr { border-color: var(--line) !important; margin: 34px 0 8px 0 !important; }
 
 /* presentation chrome: no Deploy button or developer menu; frosted header */
 [data-testid="stAppDeployButton"], [data-testid="stMainMenu"], #MainMenu { display: none !important; }
-[data-testid="stHeader"] {
-    background: rgba(242,242,247,.72); -webkit-backdrop-filter: saturate(180%) blur(20px); backdrop-filter: saturate(180%) blur(20px);
-}
+[data-testid="stHeader"] { background: rgba(242,242,247,.96); }
 
 /* ---------- phones ---------- */
 @media (max-width: 640px) {
