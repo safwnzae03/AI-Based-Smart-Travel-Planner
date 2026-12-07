@@ -29,7 +29,7 @@ st.set_page_config(
     page_title="AI Smart Travel Planner",
     page_icon="✈️",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state="auto",  # open on laptops, closed on phones
 )
 
 import ui  # noqa: E402  (imported after set_page_config on purpose)
@@ -122,6 +122,7 @@ st.session_state.setdefault("trip", None)
 st.session_state.setdefault("auto_run", False)
 st.session_state.setdefault("force_demo", geoapify_key() is None)
 st.session_state.setdefault("show_photos", True)
+st.session_state.setdefault("editing", False)      # is the trip form open while a plan is shown?
 
 
 def restore_from_url():
@@ -186,6 +187,26 @@ def load_preset(name):
     st.session_state.f_mileage = preset["vehicle_mileage"] or 18.0
     st.session_state.f_fuel = preset["fuel_type"]
     st.session_state.auto_run = True
+    st.session_state.editing = False
+
+
+def toggle_editor():
+    """Open/close the trip form. Opening it refills the form with the current trip."""
+
+    st.session_state.editing = not st.session_state.editing
+    trip = st.session_state.trip
+
+    if st.session_state.editing and trip:
+        inputs = trip["inputs"]
+        st.session_state.f_start = inputs["starting_point"]
+        st.session_state.f_dest = inputs["destination"]
+        st.session_state.f_budget = inputs["budget"]
+        st.session_state.f_people = inputs["people"]
+        st.session_state.f_days = inputs["days"]
+        st.session_state.f_interest = inputs["interests"]
+        st.session_state.f_transport = inputs["transport_mode"]
+        st.session_state.f_mileage = inputs["vehicle_mileage"]
+        st.session_state.f_fuel = inputs["fuel_type"]
 
 
 def reset_what_if():
@@ -445,12 +466,13 @@ def fatigue_chart(fatigue):
     color = alt.Color(
         "Pace:N",
         scale=alt.Scale(domain=["Light", "Moderate", "High"], range=[ui.TEAL, ui.AMBER, ui.RED]),
-        legend=alt.Legend(title=None),
+        legend=None,  # each bar is already labelled "48 Moderate", so no legend is needed
     )
 
     bars = alt.Chart(data).mark_bar(cornerRadiusEnd=4, size=20).encode(
         y=alt.Y("Day:N", title=None, sort=None),
-        x=alt.X("Score:Q", scale=alt.Scale(domain=[0, 100]), title="Fatigue index, 0-100"),
+        x=alt.X("Score:Q", scale=alt.Scale(domain=[0, 100]), title="Fatigue index, 0-100",
+                axis=alt.Axis(values=[0, 25, 50, 70, 100], grid=True)),
         color=color,
         tooltip=["Day", "Score", "Pace", "Walk (km)", "Stops"],
     )
@@ -712,40 +734,79 @@ ui.masthead(
     "Karnataka travel planner",
     "Plan trips that actually work.",
     "Itineraries built around pacing, crowds, budget and safety - not just a list of places to see.",
+    compact=st.session_state.trip is not None,
 )
+
+# Once a plan exists, the trip itself becomes the header, and the form
+# folds away behind an "Edit trip" button so the results come first.
+current_trip = st.session_state.trip
+
+if current_trip is not None:
+    current_inputs = current_trip["inputs"]
+    shown_budget = round(current_inputs["budget"] * (1 + st.session_state.wi_budget / 100))
+
+    head_col, button_col = st.columns([5, 1], vertical_alignment="center")
+    with head_col:
+        ui.trip_headline(
+            current_trip["start"]["name"],
+            current_trip["dest"]["name"],
+            [
+                f"{current_inputs['days']} day{'s' if current_inputs['days'] != 1 else ''}",
+                f"{current_inputs['people']} traveller{'s' if current_inputs['people'] != 1 else ''}",
+                current_inputs["interests"],
+                current_inputs["transport_mode"],
+                f"Budget {money(shown_budget)}",
+            ],
+            (current_trip["guide"] or {}).get("tagline", ""),
+        )
+    with button_col:
+        st.button(
+            "Close editor" if st.session_state.editing else "Edit trip",
+            on_click=toggle_editor,
+            width="stretch",
+            key="edit_trip_button",
+        )
 
 
 # ----------------------------------
 # TRIP FORM
 # ----------------------------------
 
-with st.form("trip_form", border=True):
+submitted = False
+show_form = current_trip is None or st.session_state.editing
 
-    ui.section("Plan a trip", "Choose a demo trip in the sidebar, or enter your own details.")
+if show_form:
+    with st.form("trip_form", border=True):
 
-    col1, col2, col3 = st.columns(3, gap="medium")
-
-    with col1:
-        st.text_input("Starting location", key="f_start", placeholder="e.g. Bengaluru")
-        st.text_input("Destination", key="f_dest", placeholder="e.g. Mysuru, Hampi, Coorg, Gokarna")
-        st.number_input("Total budget (₹)", min_value=1000, max_value=1_000_000, step=500, key="f_budget")
-
-    with col2:
-        st.number_input("Travellers", min_value=1, max_value=20, step=1, key="f_people")
-        st.number_input("Days", min_value=1, max_value=10, step=1, key="f_days")
-        st.selectbox("Travel interest", INTERESTS, key="f_interest")
-
-    with col3:
-        st.selectbox("Transport", TRANSPORT, key="f_transport")
-        st.number_input(
-            "Vehicle mileage (km/l)",
-            min_value=1.0, max_value=100.0, step=1.0, key="f_mileage",
-            help="Used for Car and Bike trips only.",
+        ui.section(
+            "Edit your trip" if current_trip else "Plan a trip",
+            "Change any detail and generate again." if current_trip
+            else "Choose a demo trip in the sidebar, or enter your own details.",
         )
-        st.selectbox("Fuel type", ["petrol", "diesel"], key="f_fuel",
-                     help="Used for Car and Bike trips only.")
 
-    submitted = st.form_submit_button("Generate Travel Plan", type="primary", width="stretch")
+        col1, col2, col3 = st.columns(3, gap="medium")
+
+        with col1:
+            st.text_input("Starting location", key="f_start", placeholder="e.g. Bengaluru")
+            st.text_input("Destination", key="f_dest", placeholder="e.g. Mysuru, Hampi, Coorg, Gokarna")
+            st.number_input("Total budget (₹)", min_value=1000, max_value=1_000_000, step=500, key="f_budget")
+
+        with col2:
+            st.number_input("Travellers", min_value=1, max_value=20, step=1, key="f_people")
+            st.number_input("Days", min_value=1, max_value=10, step=1, key="f_days")
+            st.selectbox("Travel interest", INTERESTS, key="f_interest")
+
+        with col3:
+            st.selectbox("Transport", TRANSPORT, key="f_transport")
+            st.number_input(
+                "Vehicle mileage (km/l)",
+                min_value=1.0, max_value=100.0, step=1.0, key="f_mileage",
+                help="Used for Car and Bike trips only.",
+            )
+            st.selectbox("Fuel type", ["petrol", "diesel"], key="f_fuel",
+                         help="Used for Car and Bike trips only.")
+
+        submitted = st.form_submit_button("Generate Travel Plan", type="primary", width="stretch")
 
 
 if submitted or st.session_state.auto_run:
@@ -777,13 +838,14 @@ if submitted or st.session_state.auto_run:
             fallback_trip, _ = build_trip(inputs, use_live=False)
             if fallback_trip:
                 trip, error = fallback_trip, None
-                st.toast("Live services unavailable - switched to offline data.")
+                st.session_state.pending_toast = "Live services unavailable - switched to offline data."
 
     if error:
+        # Keep the previous plan (if any) so a typo doesn't wipe it out.
         st.error(error)
-        st.session_state.trip = None
     else:
         st.session_state.trip = trip
+        st.session_state.editing = False
         reset_what_if()
 
         # Save the plan in the URL: shareable, and survives the GPS reload.
@@ -796,6 +858,11 @@ if submitted or st.session_state.auto_run:
         }.items():
             st.query_params[key] = str(value)
 
+        # Draw the page again so the header shows the new trip and the form folds away.
+        st.rerun()
+
+if "pending_toast" in st.session_state:
+    st.toast(st.session_state.pop("pending_toast"))
 
 trip = st.session_state.trip
 
@@ -884,21 +951,8 @@ money_status = "good" if budget_plan["within_budget"] else "critical"
 
 
 # ----------------------------------
-# TRIP HEADLINE, STATUS BAR, KPI CARDS
+# STATUS BAR, KPI CARDS (the trip headline is drawn at the top, next to Edit trip)
 # ----------------------------------
-
-ui.trip_headline(
-    trip["start"]["name"],
-    dest_name,
-    [
-        f"{days} day{'s' if days != 1 else ''}",
-        f"{people} traveller{'s' if people != 1 else ''}",
-        inputs["interests"],
-        inputs["transport_mode"],
-        f"Budget {money(effective_budget)}",
-    ],
-    guide.get("tagline", ""),
-)
 
 ui.status_bar(
     overall_mode(trip["sources"]),
@@ -1025,28 +1079,29 @@ def render_itinerary():
 
     for day in itinerary:
         day_score = next(d for d in fatigue["days"] if d["day"] == day["day"])
-        color = DAY_COLORS[(day["day"] - 1) % len(DAY_COLORS)]
         day_net = next(d for d in network["days"] if d["day"] == day["day"])
+        color = DAY_COLORS[(day["day"] - 1) % len(DAY_COLORS)]
+        activities = day["activities"]
+
         low_count = len(day_net["weak"]) + len(day_net["patchy"])
-        net_fact = (
-            f' · {ui.dot(day_net["status"])}{low_count} low-signal stop{"s" if low_count != 1 else ""}'
-            if low_count else ""
+        subtitle = (
+            f"{activities[0]['time']} - {activities[-1]['end_time']} · "
+            f"{len(activities)} stop{'s' if len(activities) != 1 else ''}"
+            if activities else "Free day"
         )
+        ui.day_card(day["day"], color, subtitle, [
+            ("Pace", f"{PACE_LABEL[day_score['level']]} · {day_score['score']}", day_score["status"]),
+            ("Walking", f"{day_score['walk_km']} km", None),
+            ("Transit", f"{day_score['travel_minutes']} min", None),
+            ("Signal", f"{low_count} low" if low_count else "Good", day_net["status"]),
+        ])
 
-        st.markdown(
-            f'<div class="day-head"><div class="name">'
-            f'<span class="dot" style="background:{color};width:10px;height:10px"></span>Day {day["day"]}</div>'
-            f'<div class="facts">{ui.dot(day_score["status"])}'
-            f'{PACE_LABEL[day_score["level"]]} pace · {day_score["score"]}/100 · '
-            f'{day_score["walk_km"]} km walking · {day_score["travel_minutes"]} min transit{net_fact}</div></div>',
-            unsafe_allow_html=True,
-        )
-
-        if not day["activities"]:
+        if not activities:
             ui.callout("Free day. Explore at your own pace, or choose a busier pace to add places.", "info")
             continue
 
-        for activity in day["activities"]:
+        items = []  # timeline pieces for this day, drawn in one block
+        for activity in activities:
 
             if activity["after_lunch"]:
                 lunch = nearest_restaurant(
@@ -1056,15 +1111,9 @@ def render_itinerary():
                     f"<b>{ui.esc(lunch['name'])}</b> nearby, try the {ui.esc(lunch['must_try'].lower())}"
                     if lunch else "grab a local meals plate nearby"
                 )
-                st.markdown(
-                    f'<div class="connector">12:30 PM &nbsp;Lunch break &nbsp;·&nbsp; {lunch_text}</div>',
-                    unsafe_allow_html=True,
-                )
+                items.append(f'<div class="tl-gap">12:30 PM &nbsp;Lunch break &nbsp;·&nbsp; {lunch_text}</div>')
             elif activity["travel_minutes"]:
-                st.markdown(
-                    f'<div class="connector">{activity["travel_minutes"]} min to the next stop</div>',
-                    unsafe_allow_html=True,
-                )
+                items.append(f'<div class="tl-gap">{activity["travel_minutes"]} min to the next stop</div>')
 
             facts = [
                 "Indoor" if activity["indoor"] else "Outdoor",
@@ -1082,28 +1131,28 @@ def render_itinerary():
                 if signal["signal"] < 3 else ""
             )
 
-            body = (
-                f'<div class="stop"><div class="time">{ui.esc(activity["time"])}'
+            image = None
+            if st.session_state.show_photos and trip["use_live"]:
+                image = get_place_image(activity["place"], dest_name)
+            photo_html = (
+                f'<div class="photo"><img src="{ui.esc(image["url"])}" alt="{ui.esc(activity["place"])}" '
+                f'loading="lazy"><small>Photo: {ui.esc(image["license"])}</small></div>'
+                if image else ""
+            )
+
+            items.append(
+                f'<div class="tl-item"><div class="card">'
+                f'<div class="stop{" has-photo" if image else ""}"><div class="time">{ui.esc(activity["time"])}'
                 f'<small>until {ui.esc(activity["end_time"])}</small></div><div>'
                 f'<div class="title" style="font-size:1.05rem;font-weight:700">{ui.esc(activity["place"])}</div>'
                 f'<div class="tag">{ui.tag_line(*facts)}</div>'
                 f'<div class="note">{ui.esc(activity["description"])}</div>'
                 f'<div class="tip"><b>Local tip</b> &nbsp;{ui.esc(activity["smart_tip"])}</div>'
                 f'{signal_html}'
-                f'</div></div>'
+                f'</div>{photo_html}</div></div></div>'
             )
 
-            image = None
-            if st.session_state.show_photos and trip["use_live"]:
-                image = get_place_image(activity["place"], dest_name)
-
-            if image:
-                photo_col, card_col = st.columns([1, 3])
-                photo_col.image(image["url"], width="stretch")
-                photo_col.caption(f"Photo: {image['license']}")
-                card_col.markdown(f'<div class="card">{body}</div>', unsafe_allow_html=True)
-            else:
-                st.markdown(f'<div class="card">{body}</div>', unsafe_allow_html=True)
+        ui.timeline(color, items)
 
 
 def render_map():
@@ -1140,16 +1189,11 @@ def render_radar():
         "Your arrival time at each stop compared with its peak-crowd window, with better times to go.",
     )
 
-    c1, c2, c3 = st.columns(3)
-    c1.markdown(ui.kpi("Tourist-trap score", f"{trap}/100", "Lower is better", trap_status),
-                unsafe_allow_html=True)
-    c2.markdown(ui.kpi("Peak clashes", clashes, "Arrivals during rush hour",
-                       "critical" if clashes else "good"), unsafe_allow_html=True)
-    c3.markdown(
-        ui.kpi("Quiet stops", sum(1 for r in radar if r["crowd_level"] <= 2), "Low-crowd places in the plan"),
-        unsafe_allow_html=True,
-    )
-    st.write("")
+    ui.kpi_strip([
+        ("Tourist-trap score", f"{trap}/100", "Lower is better", trap_status),
+        ("Peak clashes", clashes, "Arrivals during rush hour", "critical" if clashes else "good"),
+        ("Quiet stops", sum(1 for r in radar if r["crowd_level"] <= 2), "Low-crowd places in the plan", None),
+    ])
 
     if clashes and not st.session_state.wi_crowds:
         ui.callout("You'll arrive at some stops during rush hour. Turn on <b>Avoid crowds</b> "
@@ -1176,28 +1220,30 @@ def render_radar():
     hot = [r for r in radar if r["crowd_level"] >= 4]
     if hot:
         ui.subhead("Better angles for the busiest stops")
-        cols = st.columns(2)
-        for index, row in enumerate(hot):
+        cards = []
+        for row in hot:
             status_color = STATUS_TEXT_COLOR.get(row["Status"], ui.MUTED)
             body = f'<div class="tip"><b>Local tip</b> &nbsp;{ui.esc(row["Smarter angle"])}</div>'
             if row["Quiet alternative"]:
                 body += (f'<div class="fine">Quieter alternative: '
                          f'<b style="color:{ui.INK}">{ui.esc(row["Quiet alternative"])}</b></div>')
-            with cols[index % 2]:
-                ui.card(
-                    row["Place"],
-                    figure=f'<span style="color:{status_color}">{ui.esc(row["Status"])}</span>',
-                    tag=ui.tag_line(f"Day {row['Day']}", f"Arrive {row['Arrive']}", f"Peak {row['Peak window']}"),
-                    note=f"Better time: {row['Go instead at']}",
-                    body=body,
-                )
+            cards.append(ui.card_html(
+                row["Place"],
+                figure=f'<span style="color:{status_color}">{ui.esc(row["Status"])}</span>',
+                tag=ui.tag_line(f"Day {row['Day']}", f"Arrive {row['Arrive']}", f"Peak {row['Peak window']}"),
+                note=f"Better time: {row['Go instead at']}",
+                body=body,
+            ))
+        ui.card_grid(cards, columns=2)
 
 
 def hotel_card(hotel, label, fine_extra=""):
+    """Card HTML for one hotel (shown with ui.card_grid)."""
+
     rating = f"{hotel['rating']} ★" if hotel.get("rating") else "Unrated"
     rooms, nights = budget_plan["rooms"], budget_plan["nights"]
     stay_cost = hotel["price"] * rooms * nights
-    ui.card(
+    return ui.card_html(
         hotel["name"],
         figure=f'{money(hotel["price"])} <small>/ night</small>',
         tag=ui.tag_line(label, hotel["tier"], rating, highlight_first=True),
@@ -1219,42 +1265,41 @@ def render_stays():
     if not best:
         ui.callout("No hotel data available for this destination.", "info")
     else:
-        cols = st.columns(min(3, len(best)), gap="medium")
-        for index, hotel in enumerate(best):
-            with cols[index % len(cols)]:
-                hotel_card(hotel, "Top pick" if index == 0 else "Good option")
+        ui.card_grid(
+            [hotel_card(hotel, "Top pick" if index == 0 else "Good option") for index, hotel in enumerate(best)],
+            columns=3 if len(best) >= 3 else 2,
+        )
 
         rooms_nights = budget_plan["rooms"] * budget_plan["nights"]
-        s1, s2 = st.columns(2, gap="medium")
-        with s1:
-            if hotel_picks["saver"]:
-                saver = hotel_picks["saver"]
-                saving = (budget_plan["hotel_rate"] - saver["price"]) * rooms_nights
-                hotel_card(saver, "Saver swap", f" · saves about {money(saving)}" if saving > 0 else "")
-        with s2:
-            if hotel_picks["splurge"]:
-                splurge = hotel_picks["splurge"]
-                extra = (splurge["price"] - budget_plan["hotel_rate"]) * rooms_nights
-                affordable = budget_plan["remaining"] >= extra
-                hotel_card(splurge, "Splurge",
-                           f" · +{money(extra)} " + ("(within budget)" if affordable else "(over budget)"))
+        swaps = []
+        if hotel_picks["saver"]:
+            saver = hotel_picks["saver"]
+            saving = (budget_plan["hotel_rate"] - saver["price"]) * rooms_nights
+            swaps.append(hotel_card(saver, "Saver swap", f" · saves about {money(saving)}" if saving > 0 else ""))
+        if hotel_picks["splurge"]:
+            splurge = hotel_picks["splurge"]
+            extra = (splurge["price"] - budget_plan["hotel_rate"]) * rooms_nights
+            affordable = budget_plan["remaining"] >= extra
+            swaps.append(hotel_card(splurge, "Splurge",
+                                    f" · +{money(extra)} " + ("(within budget)" if affordable else "(over budget)")))
+        ui.card_grid(swaps, columns=2)
 
     ui.section("Where to eat", "Ranked by local reputation, price fit and distance - not by ad spend.")
 
     if not restaurant_picks:
         ui.callout("No restaurant matches. Try turning off <b>Vegetarian only</b>.", "info")
     else:
-        cols = st.columns(3, gap="medium")
-        for index, restaurant in enumerate(restaurant_picks):
-            with cols[index % 3]:
-                ui.card(
-                    restaurant["name"],
-                    figure=f'{money(restaurant["price_for_two"])} <small>for two</small>',
-                    tag=ui.tag_line(restaurant["tag"], "Veg" if restaurant.get("veg") else "Non-veg",
-                                    restaurant["cuisine"], highlight_first=True),
-                    note=f"Must try: {restaurant['must_try']}",
-                    link=("View on map", maps_search_url(restaurant["name"], dest_name)),
-                )
+        ui.card_grid([
+            ui.card_html(
+                restaurant["name"],
+                figure=f'{money(restaurant["price_for_two"])} <small>for two</small>',
+                tag=ui.tag_line(restaurant["tag"], "Veg" if restaurant.get("veg") else "Non-veg",
+                                restaurant["cuisine"], highlight_first=True),
+                note=f"Must try: {restaurant['must_try']}",
+                link=("View on map", maps_search_url(restaurant["name"], dest_name)),
+            )
+            for restaurant in restaurant_picks
+        ], columns=3)
 
 
 def render_budget():
@@ -1330,20 +1375,21 @@ def render_briefings():
 
     numbers = [f"{number} - {label}" for number, label in emergency_numbers()]
 
-    c1, c2 = st.columns(2, gap="medium")
-    with c1:
-        ui.card("Local practicalities", kicker="Know before you go", body=ui.bullet_list(tips))
-        ui.card("Budget leaks", kicker="Money", body=ui.bullet_list(leaks))
-    with c2:
-        ui.card(
+    ui.card_grid([
+        ui.card_html("Local practicalities", kicker="Know before you go", body=ui.bullet_list(tips)),
+        ui.card_html(
             "Safety & GPS readiness",
             kicker="Safety",
             body=ui.bullet_list(numbers + [
                 f"Nearest hospital: {nearest_hospital}",
                 "GPS works on https or localhost; the destination-based fallback is always available.",
             ]),
-        )
-        ui.card("On the ground", kicker="Quick tips", body=ui.bullet_list(ground_tips))
+        ),
+    ])
+    ui.card_grid([
+        ui.card_html("Budget leaks", kicker="Money", body=ui.bullet_list(leaks)),
+        ui.card_html("On the ground", kicker="Quick tips", body=ui.bullet_list(ground_tips)),
+    ])
 
     # ---------------- CONNECTIVITY ----------------
     st.divider()
@@ -1370,12 +1416,11 @@ def render_briefings():
             text = f"Day {day_net['day']}: good coverage all day"
         day_lines.append(text)
 
-    n1, n2 = st.columns(2, gap="medium")
-    with n1:
-        ui.card("Signal by day", kicker="Coverage forecast", body=ui.bullet_list(day_lines))
-    with n2:
-        ui.card("Before you lose signal", kicker="Offline prep",
-                body=ui.bullet_list(offline_checklist(network, dest_name)))
+    ui.card_grid([
+        ui.card_html("Signal by day", kicker="Coverage forecast", body=ui.bullet_list(day_lines)),
+        ui.card_html("Before you lose signal", kicker="Offline prep",
+                     body=ui.bullet_list(offline_checklist(network, dest_name))),
+    ])
 
     if network["rows"]:
         st.dataframe(

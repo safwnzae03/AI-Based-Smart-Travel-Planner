@@ -36,5 +36,9 @@ chartCategoricalColors = ["#0F766E", "#D97706", "#334155", "#0EA5E9", "#9333EA",
 [server]
 runOnSave = false
 
+[client]
+# Hide the Deploy button and developer menu - cleaner for presentations.
+toolbarMode = "minimal"
+
 [browser]
 gatherUsageStats = false

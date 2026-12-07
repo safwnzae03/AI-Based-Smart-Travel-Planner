@@ -62,7 +62,7 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
     font-feature-settings: "cv11", "ss01";
 }
 .stApp { background: var(--canvas); color: var(--ink); }
-.block-container { padding-top: 2.2rem; padding-bottom: 4rem; max-width: 1180px; }
+.block-container { padding-top: 4.4rem; padding-bottom: 4rem; max-width: 1180px; }
 
 /* ---------- editorial header ---------- */
 .masthead { padding: 8px 0 22px 0; border-bottom: 1px solid var(--line); margin-bottom: 26px; }
@@ -75,9 +75,11 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
     line-height: 1.08; margin: 0; padding: 0;
 }
 .masthead p { color: var(--muted); font-size: 1.08rem; margin: 10px 0 0 0; max-width: 680px; line-height: 1.55; }
+.masthead.compact { padding: 0 0 14px 0; margin-bottom: 6px; }
+.masthead.compact .eyebrow { margin-bottom: 0; }
 
 /* ---------- trip headline ---------- */
-.trip-head { margin: 34px 0 6px 0; }
+.trip-head { margin: 18px 0 4px 0; }
 .trip-head h2 {
     color: var(--ink); font-size: 1.9rem; font-weight: 800; letter-spacing: -.02em;
     margin: 0; padding: 0; line-height: 1.15;
@@ -96,7 +98,7 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; flex: none; }
 
 /* ---------- section titles ---------- */
-.section { margin: 26px 0 14px 0; }
+.section { margin: 30px 0 14px 0; }
 .section h3 {
     color: var(--ink); font-size: 1.28rem; font-weight: 700; letter-spacing: -.01em;
     margin: 0; padding: 0;
@@ -105,19 +107,26 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
 .subhead { color: var(--ink); font-size: 1rem; font-weight: 700; margin: 18px 0 8px 0; }
 
 /* ---------- KPI cards ---------- */
+.kpi-wrap { container-type: inline-size; margin: 4px 0 8px 0; }
+.kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 12px; }
+.kpi-grid.k3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.kpi-grid.k4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@container (max-width: 980px) { .kpi-grid, .kpi-grid.k4 { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@container (max-width: 520px) { .kpi-grid, .kpi-grid.k3, .kpi-grid.k4 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; } }
 .kpi {
     background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    box-shadow: var(--shadow); padding: 16px 18px 15px 18px; height: 100%;
+    box-shadow: var(--shadow); padding: 14px 16px 13px 16px; height: 100%;
 }
 .kpi .label {
     color: var(--faint); font-size: .7rem; font-weight: 700;
     text-transform: uppercase; letter-spacing: .09em;
 }
 .kpi .value {
-    color: var(--ink); font-size: 1.6rem; font-weight: 750; letter-spacing: -.02em;
-    margin-top: 6px; line-height: 1.15; font-variant-numeric: tabular-nums;
+    color: var(--ink); font-size: 1.32rem; font-weight: 750; letter-spacing: -.02em;
+    margin-top: 6px; line-height: 1.2; font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.kpi .sub { color: var(--muted); font-size: .8rem; margin-top: 6px; display: flex; align-items: center; gap: 6px; }
+.kpi .sub { color: var(--muted); font-size: .78rem; margin-top: 5px; display: flex; align-items: center;
+            gap: 6px; line-height: 1.35; }
 
 /* ---------- cards ---------- */
 .card {
@@ -152,19 +161,48 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
 .card .kicker { color: var(--faint); font-size: .7rem; font-weight: 700; letter-spacing: .1em;
                 text-transform: uppercase; margin-bottom: 4px; }
 
+/* ---------- card grid (equal heights per row) ---------- */
+.grid { display: grid; gap: 14px; margin-bottom: 14px; align-items: stretch; }
+.grid.g2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.grid.g3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.grid > .card { margin-bottom: 0; height: 100%; }
+@media (max-width: 900px) { .grid.g3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .grid.g2, .grid.g3 { grid-template-columns: 1fr; } }
+
 /* ---------- itinerary timeline ---------- */
-.day-head {
-    display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 8px;
-    margin: 30px 0 12px 0; padding-bottom: 10px; border-bottom: 1px solid var(--line);
+.day-card {
+    display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 14px 28px;
+    background: var(--card); border: 1px solid var(--line); border-top: 3px solid var(--day, var(--teal));
+    border-radius: 12px; box-shadow: var(--shadow); padding: 14px 20px; margin: 34px 0 14px 0;
 }
-.day-head .name { color: var(--ink); font-size: 1.25rem; font-weight: 750; display: flex; align-items: center; gap: 10px; }
-.day-head .facts { color: var(--muted); font-size: .85rem; display: flex; align-items: center; gap: 7px; }
-.stop { display: grid; grid-template-columns: 92px 1fr; gap: 18px; }
+.day-card .name { color: var(--ink); font-size: 1.25rem; font-weight: 750; letter-spacing: -.01em; }
+.day-card .name small { display: block; color: var(--faint); font-size: .78rem; font-weight: 500;
+                        letter-spacing: 0; margin-top: 2px; }
+.day-stats { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+.day-stats > div { min-width: 74px; }
+.day-stats span { display: block; color: var(--faint); font-size: .66rem; font-weight: 700;
+                  letter-spacing: .09em; text-transform: uppercase; }
+.day-stats b { display: flex; align-items: center; gap: 6px; color: var(--ink); font-size: .92rem;
+               font-weight: 650; margin-top: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.tl { position: relative; padding-left: 30px; }
+.tl::before { content: ""; position: absolute; left: 9px; top: 24px; bottom: 24px; width: 2px;
+              background: var(--line); border-radius: 2px; }
+.tl-item { position: relative; margin-bottom: 10px; }
+.tl-item::before {
+    content: ""; position: absolute; left: -27px; top: 20px; width: 14px; height: 14px; border-radius: 50%;
+    background: var(--day, var(--teal)); border: 3px solid var(--canvas); box-shadow: 0 0 0 1px var(--line);
+}
+.tl-item > .card { margin-bottom: 0; }
+.tl-gap { position: relative; color: var(--faint); font-size: .8rem; margin: 0 0 10px 0; padding: 2px 0 2px 4px; }
+.tl-gap b { color: var(--muted); font-weight: 600; }
+.stop { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 18px; }
+.stop.has-photo { grid-template-columns: 88px minmax(0, 1fr) 170px; }
 .stop .time { color: var(--teal); font-weight: 700; font-size: .88rem; padding-top: 2px;
               font-variant-numeric: tabular-nums; }
 .stop .time small { display: block; color: var(--faint); font-weight: 500; font-size: .76rem; margin-top: 2px; }
-.connector { color: var(--faint); font-size: .8rem; margin: -6px 0 8px 110px; }
-.connector b { color: var(--muted); font-weight: 600; }
+.stop .photo img { width: 100%; height: 120px; object-fit: cover; border-radius: 8px; display: block; }
+.stop .photo small { display: block; color: var(--faint); font-size: .7rem; margin-top: 4px; }
 
 /* ---------- callouts ---------- */
 .callout {
@@ -189,6 +227,7 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
     border-radius: 14px; box-shadow: var(--shadow);
 }
 [data-testid="stForm"] { padding: 22px 24px 18px 24px; }
+[data-testid="stForm"] .section { margin-top: 0; }
 div.st-key-whatif_card {
     background: var(--card) !important; border-radius: 14px !important;
     box-shadow: var(--shadow); padding: 6px 22px 16px 22px;
@@ -204,10 +243,17 @@ div.st-key-whatif_card {
 .stButton > button[kind="secondary"] { background: var(--card); color: var(--ink); }
 .stButton > button[kind="secondary"]:hover { border-color: var(--teal); color: var(--teal); }
 
-/* tabs: quiet underline style */
-.stTabs [data-baseweb="tab-list"] { gap: 26px; border-bottom: 1px solid var(--line); }
-.stTabs [data-baseweb="tab"] { padding: 10px 0; font-weight: 600; color: var(--muted); }
-.stTabs [aria-selected="true"] { color: var(--ink); }
+/* tabs: larger, teal underline, pinned below the header while scrolling */
+.stTabs [role="tablist"] {
+    gap: 30px; border-bottom: 1px solid var(--line); position: sticky !important; top: 56px; z-index: 50;
+    background: var(--canvas) !important; padding-top: 4px;
+    box-shadow: 0 8px 12px -12px rgba(15,23,42,.35);
+}
+.stTabs [role="tab"] { padding: 12px 2px; }
+.stTabs [role="tab"] p { font-size: 1rem; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.stTabs [role="tab"]:hover p { color: var(--teal); }
+.stTabs [role="tab"][aria-selected="true"] p { color: var(--ink); }
+.stTabs .react-aria-SelectionIndicator { background: var(--teal); height: 3px; border-radius: 3px 3px 0 0; }
 
 /* metric widgets */
 [data-testid="stMetric"] {
@@ -226,7 +272,40 @@ div.st-key-whatif_card {
 [data-testid="stSidebar"] .stButton > button { justify-content: flex-start; text-align: left; }
 .preset-pitch { color: var(--faint); font-size: .78rem; margin: -4px 0 10px 2px; line-height: 1.4; }
 
-hr { border-color: var(--line) !important; }
+hr { border-color: var(--line) !important; margin: 34px 0 8px 0 !important; }
+
+/* presentation chrome: no Deploy button or developer menu, header blends in */
+[data-testid="stAppDeployButton"], [data-testid="stMainMenu"], #MainMenu { display: none !important; }
+[data-testid="stHeader"] { background: var(--canvas); }
+
+/* ---------- phones ---------- */
+@media (max-width: 640px) {
+    .block-container { padding: 4.2rem 1rem 3rem 1rem; }
+    .masthead h1 { font-size: 1.85rem; }
+    .masthead p { font-size: .98rem; }
+    .trip-head h2 { font-size: 1.45rem; }
+    .statusbar { font-size: .8rem; }
+    .statusbar .right { display: none; }
+    .statusbar .left { display: block; line-height: 1.5; }
+    .statusbar .left .dot { margin-right: 6px; }
+    .kpi { padding: 12px 13px; }
+    .kpi .value { font-size: 1.12rem; }
+    .card { padding: 16px; }
+    .day-card { padding: 12px 14px; gap: 10px; }
+    .day-card { flex-direction: column; align-items: stretch; }
+    .day-stats { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 16px; }
+    .tl { padding-left: 22px; }
+    .tl::before { left: 5px; }
+    .tl-item::before { left: -23px; }
+    .stop, .stop.has-photo { grid-template-columns: 1fr; gap: 6px; }
+    .stop .time { display: flex; gap: 8px; align-items: baseline; }
+    .stop .time small { margin-top: 0; }
+    .stop .photo { order: -1; }
+    .stTabs [role="tablist"] { gap: 20px; }
+    .stTabs [role="tab"] p { font-size: .92rem; }
+    [data-testid="stForm"] { padding: 16px; }
+    div.st-key-whatif_card { padding: 4px 14px 12px 14px; }
+}
 </style>
 """
 
@@ -239,7 +318,14 @@ def inject_css():
 # PAGE-LEVEL BLOCKS
 # ----------------------------------
 
-def masthead(eyebrow, title, subtitle):
+def masthead(eyebrow, title, subtitle, compact=False):
+    """Full editorial header on the welcome screen; just the eyebrow once a plan is shown."""
+
+    if compact:
+        st.markdown(f'<div class="masthead compact"><div class="eyebrow">{esc(eyebrow)}</div></div>',
+                    unsafe_allow_html=True)
+        return
+
     st.markdown(
         f'<div class="masthead"><div class="eyebrow">{esc(eyebrow)}</div>'
         f'<h1>{esc(title)}</h1><p>{esc(subtitle)}</p></div>',
@@ -270,7 +356,7 @@ def status_bar(mode, detail, right_text=""):
     st.markdown(
         f'<div class="statusbar"><div class="left"><span class="dot" style="background:{color}"></span>'
         f'<b style="color:{INK};font-weight:600">{esc(label)}</b>'
-        f'<span>· {esc(detail)}</span></div>'
+        f' <span>· {esc(detail)}</span></div>'
         f'<div class="right">{esc(right_text)}</div></div>',
         unsafe_allow_html=True,
     )
@@ -308,11 +394,11 @@ def kpi(label, value, sub="", status=None):
 
 
 def kpi_strip(items):
-    """items: list of (label, value, sub, status)"""
+    """items: list of (label, value, sub, status). Lays out 6 / 3 / 2 across by width."""
 
-    columns = st.columns(len(items))
-    for column, item in zip(columns, items):
-        column.markdown(kpi(*item), unsafe_allow_html=True)
+    cards = "".join(kpi(*item) for item in items)
+    size = "" if len(items) >= 6 else f" k{len(items)}"
+    st.markdown(f'<div class="kpi-wrap"><div class="kpi-grid{size}">{cards}</div></div>', unsafe_allow_html=True)
 
 
 # ----------------------------------
@@ -354,6 +440,33 @@ def card_html(title, figure="", tag="", note="", fine="", link=None, body="", ki
 
 def card(title, **kwargs):
     st.markdown(card_html(title, **kwargs), unsafe_allow_html=True)
+
+
+def card_grid(cards, columns=2):
+    """Show pre-built card_html() strings side by side, equal height per row."""
+
+    if cards:
+        st.markdown(f'<div class="grid g{columns}">{"".join(cards)}</div>', unsafe_allow_html=True)
+
+
+def day_card(day_number, color, subtitle, stats):
+    """Day summary header. stats: list of (label, value, status or None)."""
+
+    stat_html = "".join(
+        f'<div><span>{esc(label)}</span><b>{dot(status) if status else ""}{esc(value)}</b></div>'
+        for label, value, status in stats
+    )
+    st.markdown(
+        f'<div class="day-card" style="--day:{color}"><div class="name">Day {day_number}'
+        f'<small>{esc(subtitle)}</small></div><div class="day-stats">{stat_html}</div></div>',
+        unsafe_allow_html=True,
+    )
+
+
+def timeline(color, items_html):
+    """items_html: list of pre-built HTML strings ('tl-item' cards and 'tl-gap' lines)."""
+
+    st.markdown(f'<div class="tl" style="--day:{color}">{"".join(items_html)}</div>', unsafe_allow_html=True)
 
 
 def tag_line(*items, highlight_first=False):
