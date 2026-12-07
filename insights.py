@@ -8,6 +8,7 @@ travellers actually get wrong:
     * Will I arrive in the middle of a crowd? -> Crowd & Tourist-Trap Radar
     * Where is my money leaking?              -> Budget Leak detector
     * What do I need to know on the ground?   -> Smart Micro-Briefings
+    * Will my phone work there?               -> Network Coverage Forecast
 
 Everything here is plain Python (no API calls), so it always works offline.
 """
@@ -363,3 +364,177 @@ def what_if_notes(budget_shift, rainy, pace, avoid_crowds, dropped_places):
         notes.append("Crowd-smart ordering: busiest places scheduled at opening time.")
 
     return notes
+
+
+# ----------------------------------
+# 6. NETWORK COVERAGE FORECAST
+# ----------------------------------
+# Mobile signal in hills, forests, waterfalls and remote ruins is often weak.
+# Ratings are curated estimates (3 = good 4G, 2 = patchy, 1 = weak / no signal),
+# not live measurements - coverage varies by operator and weather.
+
+SIGNAL_LEVELS = {
+    3: {"label": "Good", "status": "good"},
+    2: {"label": "Patchy", "status": "warning"},
+    1: {"label": "Weak", "status": "critical"},
+}
+
+# Curated ratings for the offline guide's places: name -> (signal, note)
+NETWORK_CURATED = {
+    # Mysuru - a city, coverage is mostly strong
+    "Mysore Palace": (3, ""),
+    "Chamundeshwari Temple, Chamundi Hills": (3, "Good at the temple; can dip on the hill road bends."),
+    "Jaganmohan Palace Art Gallery": (3, ""),
+    "St. Philomena's Cathedral": (3, ""),
+    "Devaraja Market": (3, ""),
+    "Mysuru Zoo (Sri Chamarajendra Zoological Gardens)": (3, ""),
+    "Karanji Lake Nature Park": (3, ""),
+    "Brindavan Gardens": (2, "Signal drops in the evening fountain-show crowd."),
+    "Srirangapatna - Daria Daulat Bagh": (3, ""),
+    # Hampi - open ruins spread over 25 sq km, towers are sparse
+    "Virupaksha Temple": (2, "Works in the bazaar; fades inside the temple halls."),
+    "Vittala Temple & Stone Chariot": (1, "Little to no data near the chariot - agree a meeting point."),
+    "Hemakuta Hill": (2, "Patchy on the rocks; calls usually work at the top."),
+    "Matanga Hill": (1, "No reliable signal on the climb - tell someone before you go."),
+    "Royal Enclosure & Mahanavami Dibba": (2, "Patchy between the ruins."),
+    "Lotus Mahal & Elephant Stables": (2, "Patchy - load your ticket QR before entering."),
+    "Queen's Bath": (3, "On the Kamalapur road - signal is reliable."),
+    "Archaeological Museum, Kamalapur": (3, ""),
+    "Hampi Bazaar & Tungabhadra Coracle Ride": (2, "Fine in the bazaar, drops on the river."),
+    "Anjanadri Hill (Hanuman's birthplace)": (1, "Across the river - expect no data on the 575 steps."),
+    # Madikeri / Coorg - hills and plantations
+    "Abbey Falls": (1, "Valley floor with no signal - download the route before the descent."),
+    "Raja's Seat": (3, ""),
+    "Madikeri Fort & Museum": (3, ""),
+    "Omkareshwara Temple": (3, ""),
+    "Mandalpatti Viewpoint": (1, "No signal on the last 4 km jeep track - fix the jeep pickup time in advance."),
+    "Dubare Elephant Camp": (2, "Patchy at the river crossing; card payments may fail - carry cash."),
+    "Namdroling Monastery (Golden Temple)": (3, ""),
+    "Nisargadhama Bamboo Forest": (2, "Weakens deeper inside the forest."),
+    "Coffee Plantation Walk": (1, "Estates are mostly dead zones - share your live location before you start."),
+    # Gokarna - cliffs between beaches
+    "Mahabaleshwar Temple": (3, ""),
+    "Om Beach": (2, "Patchy on the sand; better near the cafes up top."),
+    "Kudle Beach": (2, "Patchy - shack Wi-Fi is often the only option."),
+    "Half Moon & Paradise Beach Cliff Trek": (1, "No signal on the cliff trail or at Paradise Beach - start before 3 PM."),
+    "Gokarna Main Beach": (3, ""),
+    "Mirjan Fort": (3, ""),
+}
+
+# keyword -> signal, for live API places (first match wins)
+NETWORK_KEYWORDS = [
+    (("trek", "peak", "mountain", "falls", "waterfall", "plantation", "estate",
+      "forest", "wildlife", "sanctuary", "safari", "national park", "cave"), 1),
+    (("hill", "viewpoint", "view point", "beach", "camp", "ruins", "island",
+      "dam", "river", "lake", "natural", "nature"), 2),
+]
+
+SIGNAL_NOTES = {
+    1: "Likely no data here - download maps and tickets before you leave.",
+    2: "Coverage comes and goes - keep things you need offline.",
+    3: "",
+}
+
+
+def network_signal(place):
+    """
+    Estimate mobile coverage for a place (an attraction or itinerary activity).
+    Returns {"signal": 1-3, "label", "status", "note"}.
+    """
+
+    name = str(place.get("place") or place.get("name") or "")
+    curated = NETWORK_CURATED.get(name)
+
+    if place.get("signal") in (1, 2, 3):
+        signal, note = int(place["signal"]), (curated[1] if curated else "")
+    elif curated:
+        signal, note = curated
+    else:
+        text = f"{name} {place.get('category', '')}".lower()
+        signal = 3
+        for keywords, value in NETWORK_KEYWORDS:
+            if any(word in text for word in keywords):
+                signal = value
+                break
+        note = ""
+
+    return {
+        "signal": signal,
+        "label": SIGNAL_LEVELS[signal]["label"],
+        "status": SIGNAL_LEVELS[signal]["status"],
+        "note": note or SIGNAL_NOTES[signal],
+    }
+
+
+def network_forecast(itinerary):
+    """
+    Per-day coverage forecast.
+
+    Returns:
+        {
+          "days":  [{"day", "weakest", "status", "label", "weak": [...], "patchy": [...]}],
+          "rows":  table rows for every low-signal stop,
+          "weak_total", "patchy_total",
+          "worst_day": the day with the most weak stops (or None),
+        }
+    """
+
+    days, rows = [], []
+
+    for day in itinerary:
+        weak, patchy = [], []
+
+        for activity in day["activities"]:
+            info = network_signal(activity)
+            if info["signal"] == 1:
+                weak.append(activity["place"])
+            elif info["signal"] == 2:
+                patchy.append(activity["place"])
+
+            if info["signal"] < 3:
+                rows.append({
+                    "Day": day["day"],
+                    "Arrive": activity["time"],
+                    "Place": activity["place"],
+                    "Signal": info["label"],
+                    "status": info["status"],
+                    "What to do": info["note"],
+                })
+
+        weakest = 1 if weak else (2 if patchy else 3)
+        days.append({
+            "day": day["day"],
+            "weakest": weakest,
+            "label": SIGNAL_LEVELS[weakest]["label"],
+            "status": SIGNAL_LEVELS[weakest]["status"],
+            "weak": weak,
+            "patchy": patchy,
+        })
+
+    with_weak = [d for d in days if d["weak"]]
+    worst_day = max(with_weak, key=lambda d: (len(d["weak"]), len(d["patchy"]))) if with_weak else None
+
+    return {
+        "days": days,
+        "rows": rows,
+        "weak_total": sum(len(d["weak"]) for d in days),
+        "patchy_total": sum(len(d["patchy"]) for d in days),
+        "worst_day": worst_day,
+    }
+
+
+def offline_checklist(forecast, destination):
+    """Practical prep list that scales with how bad coverage will be."""
+
+    items = []
+    if forecast["weak_total"] or forecast["patchy_total"]:
+        items.append(f"Download the offline Google Maps area for {destination} on hotel Wi-Fi.")
+        items.append("Screenshot hotel bookings, tickets and this itinerary.")
+    if forecast["weak_total"]:
+        items.append("Share your live location with someone before entering a no-signal zone, "
+                     "and agree a meeting point and time.")
+        items.append("Carry enough cash - UPI and card payments fail without data.")
+        items.append("Pre-book the return auto or jeep; you can't call one from a dead zone.")
+    items.append("Emergency calls (112) can connect through any operator's tower, even without your own signal.")
+    items.append("Pack a charged power bank - phones drain faster hunting for signal.")
+    return items

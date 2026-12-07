@@ -155,6 +155,8 @@ def schedule_day(day_number, places, route_lookup, start="09:00 AM"):
             "best_time": place.get("best_time", ""),
             "smart_tip": place.get("smart_tip", ""),
             "entry_fee": place.get("entry_fee", 0),
+            "category": place.get("category", ""),
+            "signal": place.get("signal"),
         })
 
         current_time += visit

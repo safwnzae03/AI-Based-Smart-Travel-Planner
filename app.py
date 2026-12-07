@@ -43,9 +43,13 @@ from budget_planner import (  # noqa: E402
 from config import HTTP_TIMEOUT, USER_AGENT, fuel_api_key, geoapify_key  # noqa: E402
 from demo_data import DEMO_PRESETS, DESTINATIONS, GENERIC_TIPS  # noqa: E402
 from gps_test import gps_request_html, read_coords  # noqa: E402
+from network_check import connection_check_html  # noqa: E402
 from insights import (  # noqa: E402
     budget_leaks,
     crowd_radar,
+    network_forecast,
+    network_signal,
+    offline_checklist,
     trap_score,
     trip_fatigue,
     what_if_notes,
@@ -543,7 +547,7 @@ def build_map(itinerary, hotels, restaurants, dest, use_live):
                 tooltip=ui.esc(f"Day {day['day']} · {number}. {activity['place']}"),
                 popup=folium.Popup(
                     f"<b>{ui.esc(activity['place'])}</b><br>{ui.esc(activity['time'])} · "
-                    f"{ui.esc(activity['duration'])}",
+                    f"{ui.esc(activity['duration'])}<br>Signal: {network_signal(activity)['label']}",
                     max_width=240,
                 ),
                 icon=folium.DivIcon(
@@ -852,6 +856,7 @@ fatigue = trip_fatigue(itinerary)
 radar = crowd_radar(itinerary, trip["places"])
 trap = trap_score(radar)
 clashes = sum(1 for row in radar if row["Status"] == "Peak clash")
+network = network_forecast(itinerary)
 
 scheduled_places = [a for d in itinerary for a in d["activities"]]
 hotel_picks = recommend_hotels(trip["hotels"], budget_plan["hotel_type"], center)
@@ -926,6 +931,14 @@ ui.kpi_strip([
         None,
     ),
     ("Stay", budget_plan["hotel_type"], f"{money(budget_plan['hotel_rate'])} per room-night", None),
+    (
+        "Signal",
+        f"{network['weak_total']} dead zone{'s' if network['weak_total'] != 1 else ''}"
+        if network["weak_total"] else ("Patchy" if network["patchy_total"] else "Good"),
+        f"Worst on Day {network['worst_day']['day']}" if network["worst_day"]
+        else f"{network['patchy_total']} patchy stop{'s' if network['patchy_total'] != 1 else ''}",
+        "critical" if network["weak_total"] else ("warning" if network["patchy_total"] else "good"),
+    ),
 ])
 
 st.write("")
@@ -1000,16 +1013,32 @@ def render_itinerary():
     elif fatigue["days"]:
         ui.callout("<b>Pacing looks healthy.</b> No overpacked days.", "good")
 
+    if network["worst_day"]:
+        worst = network["worst_day"]
+        ui.callout(
+            f"<b>Low network on Day {worst['day']}:</b> {ui.esc(', '.join(worst['weak']))} "
+            f"{'has' if len(worst['weak']) == 1 else 'have'} little or no mobile signal. "
+            "Download offline maps and tickets before you set out. "
+            "See Briefings for the full connectivity plan.",
+            "warning",
+        )
+
     for day in itinerary:
         day_score = next(d for d in fatigue["days"] if d["day"] == day["day"])
         color = DAY_COLORS[(day["day"] - 1) % len(DAY_COLORS)]
+        day_net = next(d for d in network["days"] if d["day"] == day["day"])
+        low_count = len(day_net["weak"]) + len(day_net["patchy"])
+        net_fact = (
+            f' · {ui.dot(day_net["status"])}{low_count} low-signal stop{"s" if low_count != 1 else ""}'
+            if low_count else ""
+        )
 
         st.markdown(
             f'<div class="day-head"><div class="name">'
             f'<span class="dot" style="background:{color};width:10px;height:10px"></span>Day {day["day"]}</div>'
             f'<div class="facts">{ui.dot(day_score["status"])}'
             f'{PACE_LABEL[day_score["level"]]} pace · {day_score["score"]}/100 · '
-            f'{day_score["walk_km"]} km walking · {day_score["travel_minutes"]} min transit</div></div>',
+            f'{day_score["walk_km"]} km walking · {day_score["travel_minutes"]} min transit{net_fact}</div></div>',
             unsafe_allow_html=True,
         )
 
@@ -1045,6 +1074,13 @@ def render_itinerary():
             ]
             if activity.get("entry_fee"):
                 facts.append(f"₹{int(activity['entry_fee'])} entry")
+            signal = network_signal(activity)
+            facts.append(f"Signal {signal['label'].lower()}")
+            signal_html = (
+                f'<div class="tip net-{signal["status"]}">{ui.dot(signal["status"])}'
+                f'<b>Network: {signal["label"]}</b> &nbsp;{ui.esc(signal["note"])}</div>'
+                if signal["signal"] < 3 else ""
+            )
 
             body = (
                 f'<div class="stop"><div class="time">{ui.esc(activity["time"])}'
@@ -1053,6 +1089,7 @@ def render_itinerary():
                 f'<div class="tag">{ui.tag_line(*facts)}</div>'
                 f'<div class="note">{ui.esc(activity["description"])}</div>'
                 f'<div class="tip"><b>Local tip</b> &nbsp;{ui.esc(activity["smart_tip"])}</div>'
+                f'{signal_html}'
                 f'</div></div>'
             )
 
@@ -1307,6 +1344,46 @@ def render_briefings():
             ]),
         )
         ui.card("On the ground", kicker="Quick tips", body=ui.bullet_list(ground_tips))
+
+    # ---------------- CONNECTIVITY ----------------
+    st.divider()
+    ui.section(
+        "Connectivity",
+        "Where your phone is likely to lose signal, and how to prepare. "
+        "Ratings are estimates; coverage varies by operator and weather.",
+    )
+
+    st.html(connection_check_html(), unsafe_allow_javascript=True)
+
+    ui.legend([(ui.STATUS_COLORS[s], label) for s, label in
+               (("good", "Good 4G"), ("warning", "Patchy"), ("critical", "Weak / no signal"))])
+
+    day_lines = []
+    for day_net in network["days"]:
+        if day_net["weak"]:
+            text = f"Day {day_net['day']}: no signal at {', '.join(day_net['weak'])}"
+            if day_net["patchy"]:
+                text += f"; patchy at {', '.join(day_net['patchy'])}"
+        elif day_net["patchy"]:
+            text = f"Day {day_net['day']}: patchy at {', '.join(day_net['patchy'])}"
+        else:
+            text = f"Day {day_net['day']}: good coverage all day"
+        day_lines.append(text)
+
+    n1, n2 = st.columns(2, gap="medium")
+    with n1:
+        ui.card("Signal by day", kicker="Coverage forecast", body=ui.bullet_list(day_lines))
+    with n2:
+        ui.card("Before you lose signal", kicker="Offline prep",
+                body=ui.bullet_list(offline_checklist(network, dest_name)))
+
+    if network["rows"]:
+        st.dataframe(
+            pd.DataFrame(network["rows"]).drop(columns=["status"]),
+            hide_index=True,
+            width="stretch",
+            column_config={"What to do": st.column_config.TextColumn(width="large")},
+        )
 
     # ---------------- SOS ----------------
     st.divider()

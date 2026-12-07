@@ -141,6 +141,10 @@ html, body, .stApp, .stMarkdown, button, input, textarea, select {
 .card .tip { color: var(--muted); font-size: .85rem; margin-top: 10px; padding-top: 10px;
              border-top: 1px dashed var(--line); line-height: 1.5; }
 .card .tip b { color: var(--ink); font-weight: 600; }
+.card .tip + .tip { border-top: 0; padding-top: 0; margin-top: 6px; }
+.card .tip .dot { margin-right: 6px; }
+.card .tip.net-critical b { color: var(--red); }
+.card .tip.net-warning b { color: var(--amber); }
 .card a { color: var(--teal); text-decoration: none; font-size: .85rem; font-weight: 600; }
 .card a:hover { text-decoration: underline; }
 .card ul { padding-left: 18px; margin: 10px 0 0 0; }

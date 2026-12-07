@@ -9,6 +9,7 @@ A Streamlit app that plans Karnataka trips **like a local**, going beyond a map 
 | **What-If Pivot Controls** | Budget squeeze/boost, rain forecast, pace, crowd-dodging and veg-only food. Everything updates instantly with no API calls. |
 | **Stays & Eats** | Hotel picks in the tier your budget allows, plus saver/splurge swaps. Restaurants are ranked by local fame and price fit. |
 | **Budget Planner** | Expense breakdown, the same trip costed by every transport mode, and a budget-leak detector. |
+| **Network Coverage Forecast** | Flags low-signal stops (waterfalls, plantations, cliff treks), shows signal per day, an offline-prep checklist, and a live check of your own connection. |
 | **Micro-Briefings & SOS** | Local practicalities, emergency numbers, and nearby hospitals via destination, device GPS or manual coordinates. |
 
 ## Run it
@@ -42,7 +43,8 @@ presenting on unreliable Wi-Fi.
 | `places_finder.py` | Geocoding, attractions, hotels, restaurants (live → offline fallback) |
 | `recommender.py` | Interest scoring for places, hotel & restaurant ranking |
 | `itinerary.py` | Day-by-day schedule, pace, rain/crowd ordering, auto-rebalance |
-| `insights.py` | Fatigue Index, Crowd Radar, budget leaks, What-If notes |
+| `insights.py` | Fatigue Index, Crowd Radar, Network Coverage Forecast, budget leaks, What-If notes |
+| `network_check.py` | Live browser check of the traveller's own connection (online / 4G / 3G) |
 | `budget_planner.py` | Distance, fuel price, cost estimate, transport comparison |
 | `safety_assistance.py` | Nearby hospitals + emergency numbers |
 | `gps_test.py` | Browser GPS helpers (also runs standalone: `streamlit run gps_test.py`) |
