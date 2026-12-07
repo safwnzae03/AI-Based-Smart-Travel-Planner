@@ -17,16 +17,25 @@ def connection_check_html():
     """HTML + JavaScript for a live connection status line."""
 
     return """
-    <div id="netCheck" style="font-family:Inter,system-ui,sans-serif;background:#fff;
-         border:1px solid #E2E8F0;border-radius:12px;padding:14px 18px;
-         display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <span id="netDot" style="width:10px;height:10px;border-radius:50%;background:#94A3B8;
-            display:inline-block;flex:none"></span>
+    <div id="netCheck" style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;
+         background:#fff;border-radius:18px;padding:16px 20px;
+         box-shadow:0 1px 2px rgba(0,0,0,.04),0 6px 20px rgba(0,0,0,.05);
+         display:flex;align-items:center;gap:14px;flex-wrap:wrap">
+      <span id="netDot" style="width:34px;height:34px;border-radius:10px;background:#8E8E93;
+            display:grid;place-items:center;flex:none;color:#fff;transition:background .3s">
+        <span style="display:flex;align-items:flex-end;gap:2px;height:16px">
+          <i style="width:3px;height:5px;background:#fff;border-radius:1px"></i>
+          <i style="width:3px;height:8px;background:#fff;border-radius:1px"></i>
+          <i style="width:3px;height:12px;background:#fff;border-radius:1px"></i>
+          <i style="width:3px;height:16px;background:#fff;border-radius:1px"></i>
+        </span>
+      </span>
       <div style="flex:1;min-width:200px">
-        <div style="font-size:.7rem;font-weight:700;letter-spacing:.1em;color:#94A3B8;
+        <div style="font-size:.7rem;font-weight:700;letter-spacing:.1em;color:#8E8E93;
              text-transform:uppercase">Your connection right now</div>
-        <div id="netMain" style="font-weight:700;color:#0F172A;font-size:1rem;margin-top:2px">Checking...</div>
-        <div id="netSub" style="color:#475569;font-size:.85rem;margin-top:2px"></div>
+        <div id="netMain" style="font-family:Manrope,-apple-system,sans-serif;font-weight:800;color:#1C1C1E;
+             font-size:1.08rem;margin-top:2px">Checking...</div>
+        <div id="netSub" style="color:#5B5B63;font-size:.86rem;margin-top:2px"></div>
       </div>
     </div>
 
@@ -35,7 +44,7 @@ def connection_check_html():
       const dot = document.getElementById("netDot");
       const main = document.getElementById("netMain");
       const sub = document.getElementById("netSub");
-      const COLORS = { good: "#0F766E", warning: "#D97706", critical: "#B91C1C" };
+      const COLORS = { good: "#16A34A", warning: "#F59E0B", critical: "#DC2626" };
 
       function show(status, title, detail) {
         dot.style.background = COLORS[status];

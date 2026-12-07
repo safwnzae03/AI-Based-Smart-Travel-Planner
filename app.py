@@ -443,7 +443,7 @@ def style_chart(chart, height=alt.Step(40)):
     return (
         chart.properties(height=height, background="transparent")
         .configure_view(strokeWidth=0)
-        .configure(font="Inter, system-ui, sans-serif")
+        .configure(font="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Inter, sans-serif")
         .configure_axis(labelColor=AXIS_TEXT, titleColor=ui.FAINT, gridColor=GRID, domainColor=GRID,
                         tickColor=GRID, labelFontSize=12, labelLimit=200, titleFontSize=11, titleFontWeight=500)
         .configure_legend(labelColor=AXIS_TEXT, titleColor=ui.FAINT, orient="top", symbolType="circle")
@@ -689,6 +689,9 @@ with st.sidebar:
             unsafe_allow_html=True,
         )
 
+    if st.session_state.trip is not None:
+        st.caption("Your plan is saved in the page URL - copy it to share.")
+
     ui.sidebar_title("Trip controls")
 
     st.toggle(
@@ -735,6 +738,7 @@ ui.masthead(
     "Plan trips that actually work.",
     "Itineraries built around pacing, crowds, budget and safety - not just a list of places to see.",
     compact=st.session_state.trip is not None,
+    highlight="actually work.",
 )
 
 # Once a plan exists, the trip itself becomes the header, and the form
@@ -745,19 +749,29 @@ if current_trip is not None:
     current_inputs = current_trip["inputs"]
     shown_budget = round(current_inputs["budget"] * (1 + st.session_state.wi_budget / 100))
 
-    head_col, button_col = st.columns([5, 1], vertical_alignment="center")
-    with head_col:
-        ui.trip_headline(
-            current_trip["start"]["name"],
-            current_trip["dest"]["name"],
-            [
-                f"{current_inputs['days']} day{'s' if current_inputs['days'] != 1 else ''}",
-                f"{current_inputs['people']} traveller{'s' if current_inputs['people'] != 1 else ''}",
-                current_inputs["interests"],
-                current_inputs["transport_mode"],
-                f"Budget {money(shown_budget)}",
-            ],
-            (current_trip["guide"] or {}).get("tagline", ""),
+    hero_image = None
+    if st.session_state.show_photos and current_trip["use_live"]:
+        hero_image = get_place_image(current_trip["dest"]["name"], current_trip["dest"]["name"])
+
+    ui.hero(
+        current_trip["start"]["name"],
+        current_trip["dest"]["name"],
+        [
+            f"{current_inputs['days']} day{'s' if current_inputs['days'] != 1 else ''}",
+            f"{current_inputs['people']} traveller{'s' if current_inputs['people'] != 1 else ''}",
+            current_inputs["interests"],
+            current_inputs["transport_mode"],
+            f"Budget {money(shown_budget)}",
+        ],
+        (current_trip["guide"] or {}).get("tagline", ""),
+        image=hero_image,
+    )
+
+    status_col, button_col = st.columns([5, 1], vertical_alignment="center")
+    with status_col:
+        ui.status_bar(
+            overall_mode(current_trip["sources"]),
+            source_summary(current_trip["sources"]),
         )
     with button_col:
         st.button(
@@ -951,14 +965,8 @@ money_status = "good" if budget_plan["within_budget"] else "critical"
 
 
 # ----------------------------------
-# STATUS BAR, KPI CARDS (the trip headline is drawn at the top, next to Edit trip)
+# KPI WIDGETS (the hero banner and status line are drawn at the top, next to Edit trip)
 # ----------------------------------
-
-ui.status_bar(
-    overall_mode(trip["sources"]),
-    source_summary(trip["sources"]),
-    "Plan saved in the page URL - copy it to share",
-)
 
 for note in trip["notes"]:
     ui.callout(ui.esc(note), "info")
@@ -970,21 +978,24 @@ ui.kpi_strip([
         else f"{money(abs(budget_plan['remaining']))} over",
         f"{money(budget_plan['total'])} of {money(effective_budget)}",
         money_status,
+        "wallet",
     ),
     (
         "Pace",
         f"Day {peak_day['day']}: {PACE_LABEL[peak_day['level']]}" if peak_day else "-",
         f"Average fatigue {fatigue['average']}/100",
         fatigue_status,
+        "pulse",
     ),
-    ("Crowds", f"{trap}/100", f"{clashes} peak-hour clash{'es' if clashes != 1 else ''}", trap_status),
+    ("Crowds", f"{trap}/100", f"{clashes} peak-hour clash{'es' if clashes != 1 else ''}", trap_status, "people"),
     (
         "Distance",
         f"{budget_plan['distance_km']:,.0f} km",
         "One-way, " + ("live route" if trip["sources"]["Distance"] == "live" else "estimated"),
         None,
+        "route",
     ),
-    ("Stay", budget_plan["hotel_type"], f"{money(budget_plan['hotel_rate'])} per room-night", None),
+    ("Stay", budget_plan["hotel_type"], f"{money(budget_plan['hotel_rate'])} per room-night", None, "bed"),
     (
         "Signal",
         f"{network['weak_total']} dead zone{'s' if network['weak_total'] != 1 else ''}"
@@ -992,6 +1003,7 @@ ui.kpi_strip([
         f"Worst on Day {network['worst_day']['day']}" if network["worst_day"]
         else f"{network['patchy_total']} patchy stop{'s' if network['patchy_total'] != 1 else ''}",
         "critical" if network["weak_total"] else ("warning" if network["patchy_total"] else "good"),
+        "signal",
     ),
 ])
 
@@ -1190,9 +1202,9 @@ def render_radar():
     )
 
     ui.kpi_strip([
-        ("Tourist-trap score", f"{trap}/100", "Lower is better", trap_status),
-        ("Peak clashes", clashes, "Arrivals during rush hour", "critical" if clashes else "good"),
-        ("Quiet stops", sum(1 for r in radar if r["crowd_level"] <= 2), "Low-crowd places in the plan", None),
+        ("Tourist-trap score", f"{trap}/100", "Lower is better", trap_status, "target"),
+        ("Peak clashes", clashes, "Arrivals during rush hour", "critical" if clashes else "good", "clock"),
+        ("Quiet stops", sum(1 for r in radar if r["crowd_level"] <= 2), "Low-crowd places in the plan", None, "leaf"),
     ])
 
     if clashes and not st.session_state.wi_crowds:

@@ -44,13 +44,15 @@ def gps_request_html(lat_key="gps_lat", lon_key="gps_lon",
     lon_js = json.dumps(lon_key)
 
     return f"""
-    <div style="font-family:Inter,system-ui,sans-serif">
+    <div style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif">
       <button id="gpsButton"
-        style="padding:10px 18px;background:#0F766E;color:#fff;border:0;border-radius:8px;
-               cursor:pointer;font-weight:600;font-size:14px;font-family:Inter,system-ui,sans-serif;">
+        style="padding:11px 20px;background:linear-gradient(135deg,#14B8A6,#0F766E);color:#fff;border:0;
+               border-radius:12px;cursor:pointer;font-weight:650;font-size:14px;
+               box-shadow:0 10px 22px -12px rgba(15,118,110,.9);
+               font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Inter,sans-serif;">
         {button_label}
       </button>
-      <p id="gpsStatus" style="margin-top:8px;color:#475569;font-size:13px"></p>
+      <p id="gpsStatus" style="margin-top:8px;color:#5B5B63;font-size:13px"></p>
     </div>
 
     <script>
