@@ -21,6 +21,8 @@ import html
 
 import streamlit as st
 
+from demo_data import CITY_ALIASES, resolve_city
+
 
 # ----------------------------------
 # PALETTE
@@ -49,14 +51,63 @@ HEADING_FONT = "'Manrope', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-s
 BODY_FONT = ("-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', Roboto, "
              "'Inter', 'Helvetica Neue', Arial, sans-serif")
 
-# Hero banner gradients per destination: (deep, mid, glow)
+# Hero banner gradients per destination: (deep, mid, glow).
+# Colours are dark enough for white text on top.
+FOREST = ("#052E16", "#166534", "#BBF7D0")          # rainforest and wildlife
+SEA = ("#083344", "#0E7490", "#A5F3FC")             # coastal towns
+MONSOON = ("#0F2A3D", "#1D4E89", "#93C5FD")         # waterfalls and ghats
+
 DESTINATION_THEMES = {
+    # the four offline-guide destinations
     "Madikeri": ("#0B3D2E", "#15803D", "#86EFAC"),   # misty coffee-hill green
     "Hampi": ("#6B210A", "#C2410C", "#FCD34D"),      # sunset over the boulders
+    "Hosapete": ("#6B210A", "#C2410C", "#FCD34D"),   # gateway town to Hampi
     "Mysuru": ("#2E1065", "#7E22CE", "#F0ABFC"),     # royal palace purple
     "Gokarna": ("#082F49", "#0369A1", "#67E8F9"),    # Arabian Sea blue
+    # other well-known places (used in live mode)
+    "Chikkamagaluru": ("#3B2314", "#7C4A2D", "#F5C48B"),  # coffee brown
+    "Udupi": ("#0C2D48", "#0E7490", "#7DD3FC"),           # coastal temple town
+    "Badami": ("#5B1A12", "#B4432B", "#FDBA74"),          # red sandstone caves
+    "Pattadakal": ("#5B1A12", "#B4432B", "#FDBA74"),
+    "Aihole": ("#5B1A12", "#B4432B", "#FDBA74"),
+    "Vijayapura": ("#422006", "#A16207", "#FDE68A"),      # Gol Gumbaz sandstone
+    "Bidar": ("#422006", "#A16207", "#FDE68A"),
+    "Belur": ("#1F2937", "#4B5563", "#D1D5DB"),           # Hoysala soapstone
+    "Halebidu": ("#1F2937", "#4B5563", "#D1D5DB"),
+    "Shravanabelagola": ("#1F2937", "#4B5563", "#D1D5DB"),
+    "Chitradurga": ("#3F2D1E", "#8B6B4A", "#E7C9A0"),     # stone fort
+    "Bengaluru": ("#1E1B4B", "#4338CA", "#A5B4FC"),       # city lights
+    "Mangaluru": SEA, "Karwar": SEA, "Murudeshwar": SEA, "Malpe": SEA,
+    "Sakleshpur": FOREST, "Agumbe": FOREST, "Dandeli": FOREST, "Kabini": FOREST,
+    "Bandipur": FOREST, "Nagarhole": FOREST, "Kudremukh": FOREST,
+    "Jog Falls": MONSOON, "Shivamogga": MONSOON,
 }
 DEFAULT_THEME = ("#042F2E", "#0F766E", "#5EEAD4")    # brand teal
+
+
+def destination_theme(name):
+    """
+    Pick the hero gradient for a destination name, however it is spelled.
+    'Mysore', 'Coorg', 'Kodagu' or 'Mysuru City' all find the right colours.
+    """
+
+    if not name:
+        return DEFAULT_THEME
+
+    city = resolve_city(name) or str(name).strip()
+    if city in DESTINATION_THEMES:
+        return DESTINATION_THEMES[city]
+
+    # Longer labels from the map service, e.g. "Badami Cave Temples" or "Hampi, Karnataka".
+    text = " " + " ".join(str(name).lower().replace(",", " ").split()) + " "
+    for place, theme in DESTINATION_THEMES.items():
+        if f" {place.lower()} " in text:
+            return theme
+    for alias, place in CITY_ALIASES.items():
+        if f" {alias} " in text and place in DESTINATION_THEMES:
+            return DESTINATION_THEMES[place]
+
+    return DEFAULT_THEME
 
 
 def esc(value):
@@ -472,7 +523,7 @@ def hero(origin, destination, chips, tagline="", image=None):
     image: optional {"url", "license"} photo (live mode) shown under a tinted overlay.
     """
 
-    deep, mid, glow = DESTINATION_THEMES.get(destination, DEFAULT_THEME)
+    deep, mid, glow = destination_theme(destination)
     background = f"linear-gradient(135deg, {deep} 0%, {mid} 100%)"
     credit = ""
     if image:
