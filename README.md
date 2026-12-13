@@ -53,3 +53,16 @@ presenting on unreliable Wi-Fi.
 | `ui.py` | CSS theme and card/KPI helpers |
 
 *All prices and timings are estimates. Verify before booking.*
+
+## Android app
+
+The `android/` folder is a small Android app that opens the hosted planner
+full-screen, with its own icon, splash screen, offline screen and GPS support.
+
+1. Deploy the planner on [Streamlit Community Cloud](https://share.streamlit.io)
+   (main file `app.py`). Put `GEOAPIFY_API_KEY` in the app's **Secrets**, never in the repo.
+2. Put the app's web address in `appUrl` in `android/gradle.properties`
+   (default: `https://karnataka-trip-planner.streamlit.app`).
+3. GitHub Actions (**Build Android app**) builds the APK on every push to `android/`.
+   You can also run it by hand from the Actions tab and type a different web address.
+   Download `SmartTravelPlanner-apk` from the run's **Artifacts** and install it on the phone.

@@ -1,0 +1,38 @@
+plugins {
+    id "com.android.application"
+}
+
+def hostedUrl = (project.findProperty("appUrl") ?: "").toString().trim()
+if (!hostedUrl) {
+    throw new GradleException("Set appUrl in android/gradle.properties to the planner's web address.")
+}
+def appVersionCode = (project.findProperty("versionCode") ?: "1").toString().toInteger()
+
+android {
+    namespace "com.smarttravel.planner"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.smarttravel.planner"
+        minSdk 26
+        targetSdk 34
+        versionCode appVersionCode
+        versionName "1.0"
+        buildConfigField "String", "APP_URL", "\"${hostedUrl}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
