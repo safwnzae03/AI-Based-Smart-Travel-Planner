@@ -1,0 +1,8 @@
+<resources>
+    <color name="teal">#0F766E</color>
+    <color name="teal_dark">#0B5D57</color>
+    <color name="canvas">#F2F2F7</color>
+    <color name="label">#1C1C1E</color>
+    <color name="secondary_label">#6B7280</color>
+    <color name="white">#FFFFFF</color>
+</resources>

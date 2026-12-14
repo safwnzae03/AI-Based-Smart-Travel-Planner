@@ -732,7 +732,9 @@ with st.sidebar:
         )
         if not geoapify_key():
             st.caption("Without a Geoapify key the app runs on curated offline data. "
-                       "Add keys in `.streamlit/secrets.toml` to go live.")
+                       "To go live, add this line to `.streamlit/secrets.toml` (on your computer) "
+                       "or to **Settings → Secrets** (on Streamlit Cloud), then reboot the app:")
+            st.code('GEOAPIFY_API_KEY = "your-key-here"', language="toml")
 
         if st.session_state.trip:
             st.markdown("**Current trip sources**")

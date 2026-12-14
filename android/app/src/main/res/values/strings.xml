@@ -1,0 +1,11 @@
+<resources>
+    <string name="app_name">Smart Travel Planner</string>
+    <string name="tagline">Plan your Karnataka trip</string>
+    <string name="loading">Starting the planner…</string>
+    <string name="loading_slow">Waking up the planner. The first open can take up to a minute.</string>
+    <string name="offline_title">You\'re offline</string>
+    <string name="offline_body">The planner needs an internet connection. Check your Wi-Fi or mobile data and try again.</string>
+    <string name="retry">Try again</string>
+    <string name="press_back_again">Press back again to exit</string>
+    <string name="no_app">No app found to open this link</string>
+</resources>

@@ -19,3 +19,13 @@ __pycache__/
 Thumbs.db
 .vscode/
 .idea/
+
+# Android build output
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+
+# Presentation / report files (kept out of the repo)
+*.pptx
