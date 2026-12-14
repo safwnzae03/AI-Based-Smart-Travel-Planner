@@ -29,19 +29,43 @@ HTTP_TIMEOUT = 8
 USER_AGENT = "SmartTravelPlanner/2.0 (student project)"
 
 
-def get_secret(name):
-    """Return an API key, or None if it is not configured anywhere."""
+def _clean(value):
+    """Strip spaces and stray quotes people paste around keys."""
+    if value is None:
+        return None
+    value = str(value).strip().strip('"').strip("'").strip()
+    return value or None
 
+
+def _from_streamlit_secrets(name):
+    """Find a key in st.secrets: top level or inside any [section], any letter case."""
     try:
-        value = st.secrets.get(name)
+        secrets = st.secrets
+        value = secrets.get(name)
         if value:
-            return str(value).strip()
+            return _clean(value)
+        wanted = name.lower()
+        for key in list(secrets.keys()):
+            item = secrets[key]
+            if str(key).lower() == wanted and not hasattr(item, "keys"):
+                return _clean(item)
+            if hasattr(item, "keys"):  # e.g. [api] or [general] section
+                for sub in list(item.keys()):
+                    if str(sub).lower() == wanted:
+                        return _clean(item[sub])
     except Exception:
         # No secrets.toml file at all -> Streamlit raises. That's fine.
         pass
+    return None
 
-    value = os.environ.get(name, "").strip()
-    return value or None
+
+def get_secret(name):
+    """Return an API key, or None if it is not configured anywhere."""
+
+    value = _from_streamlit_secrets(name)
+    if value:
+        return value
+    return _clean(os.environ.get(name, ""))
 
 
 def geoapify_key():
